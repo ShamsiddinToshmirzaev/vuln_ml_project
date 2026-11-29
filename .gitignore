@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Ma'lumotlar bazalari (demo ishga tushganда yaratiladi)
+*.db
+
+# O'qitishда yaratiladigan sintetik datasetlar (train.py qayta yaratadi)
+vulnscan_ml/data/
+
+# Muhit
+.env
+*.log
+
+# IDE
+.idea/
+.vscode/

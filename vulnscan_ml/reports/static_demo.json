@@ -1,0 +1,252 @@
+{
+  "scan_type": "static",
+  "target": "/home/claude/vulnscan_ml/demo_app",
+  "started": "2026-11-29T18:28:36",
+  "finished": "2026-11-29T18:28:36",
+  "findings": [
+    {
+      "vuln_type": "sqli",
+      "location": "vulnerable_app.py:64",
+      "evidence": "cur = db().execute(\"SELECT name, price FROM products WHERE name LIKE '%\" + q + \"%'\")",
+      "confidence": 1.0,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.0,
+          "safe": 0.0,
+          "sqli": 1.0
+        }
+      },
+      "title": "SQL Injection",
+      "severity": "Critical",
+      "cwe": "CWE-89",
+      "recommendation": "Parametrlangan so'rovlar (prepared statements) yoki ORM'dan foydalaning; foydalanuvchi kiritmasini SQL satriga hech qachon to'g'ridan-to'g'ri qo'shmang."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:42",
+      "evidence": "(1, \"admin\", \"admin\", \"admin\"), (2, \"alice\", \"Ali*******\", \"user\"), (3, \"bob\", \"b0b*****\", \"user\")])",
+      "confidence": 1.0,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 1.0,
+          "safe": 0.0,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:83",
+      "evidence": "return PAGE.format(t=\"Login\", b=\"<h1************\"), 200",
+      "confidence": 1.0,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 1.0,
+          "safe": 0.0,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:84",
+      "evidence": "return PAGE.format(t=\"Login\", b=\"<fo************\")",
+      "confidence": 1.0,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 1.0,
+          "safe": 0.0,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:15",
+      "evidence": "app.secret_key = \"dem************\"",
+      "confidence": 0.999,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.999,
+          "safe": 0.001,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:44",
+      "evidence": "(1, 1, \"adm************\", 99999), (2, 2, \"ali************\", 1500), (3, 3, \"bob***********\", 320)])",
+      "confidence": 0.998,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.998,
+          "safe": 0.002,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:75",
+      "evidence": "@app.route(\"/login\", methods=[\"GET\", \"POST\"])",
+      "confidence": 0.997,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.997,
+          "safe": 0.003,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:94",
+      "evidence": "return PAGE.format(t=\"Pro****\", b=f\"<h1************\")",
+      "confidence": 0.995,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.995,
+          "safe": 0.0,
+          "sqli": 0.005
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:7",
+      "evidence": "Ishga tushirish:  python demo_app/vulnerable_app.py   (http: //1********",
+      "confidence": 0.993,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.993,
+          "safe": 0.007,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:54",
+      "evidence": "@app.route(\"/\")",
+      "confidence": 0.989,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.989,
+          "safe": 0.011,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:82",
+      "evidence": "return PAGE.format(t=\"Das******\", b=f\"<h1************\")",
+      "confidence": 0.955,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.955,
+          "safe": 0.016,
+          "sqli": 0.029
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:78",
+      "evidence": "u, p = request.form.get(\"use*****\", \"\"), request.form.get(\"pas*****\", \"\")",
+      "confidence": 0.891,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.891,
+          "safe": 0.109,
+          "sqli": 0.0
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    },
+    {
+      "vuln_type": "hardcoded_credential",
+      "location": "vulnerable_app.py:51",
+      "evidence": "PAGE = \"<ht************\"",
+      "confidence": 0.839,
+      "model": "Model 1 (Statik, LogReg)",
+      "details": {
+        "ehtimolliklar": {
+          "hardcoded_credential": 0.839,
+          "safe": 0.035,
+          "sqli": 0.125
+        }
+      },
+      "title": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
+      "severity": "High",
+      "cwe": "CWE-798",
+      "recommendation": "Maxfiy ma'lumotlarni muhit o'zgaruvchilari yoki secrets manager (Vault, AWS Secrets Manager) orqali yuklang; oshkor bo'lgan kalitlarni darhol almashtiring."
+    }
+  ],
+  "stats": {
+    "fayllar": 1,
+    "satrlar": 74,
+    "chegara": 0.6
+  },
+  "log": [],
+  "summary": {
+    "sqli": 1,
+    "hardcoded_credential": 12
+  }
+}

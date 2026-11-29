@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block body %}
+<a href="{{ url_for('index') }}" style="color:var(--accent);text-decoration:none;font-size:13px">← Skanerlash</a>
+<h2 style="margin:14px 0 2px">Modellar metrikasi (o'qitish natijalari)</h2>
+{% if not m %}
+  <div class="err" style="margin-top:12px">Metrika fayli topilmadi. Avval <code class="k">python train.py</code> ishga tushiring.</div>
+{% else %}
+  {% for key, title, labels in [('static','Model 1 — Statik (SAST-ML)', ['safe','sqli','hardcoded_credential']),
+                                ('dynamic','Model 2 — Dinamik (DAST-ML)', ['normal','sqli','default_credential','idor'])] %}
+    {% set d = m[key] %}
+    <div class="card" style="margin-top:18px">
+      <h2>{{ title }}</h2>
+      <div class="muted" style="font-size:13px">Namunalar: <b>{{ d.n_samples }}</b> ·
+        5-fold CV F1-macro: <b>{{ d.cv_f1_mean }} ± {{ d.cv_f1_std }}</b></div>
+
+      <h3 style="font-size:14px;margin:16px 0 4px">Algoritmlar taqqoslovi (test 20%)</h3>
+      <table>
+        <tr><th>Algoritm</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1-macro</th></tr>
+        {% for name, mm in d.comparison.items() %}
+          <tr>
+            <td{% if 'baseline' in name %} class="muted"{% else %}><b{% endif %}>{{ name }}{% if 'baseline' not in name %}</b>{% endif %}</td>
+            <td>{{ mm.accuracy }}</td><td>{{ mm.precision_macro }}</td>
+            <td>{{ mm.recall_macro }}</td>
+            <td><div class="bar"><i style="width:{{ (mm.f1_macro*100)|round }}%"></i></div>{{ mm.f1_macro }}</td>
+          </tr>
+        {% endfor %}
+      </table>
+
+      {% if d.external_test %}
+        <h3 style="font-size:14px;margin:16px 0 4px">Mustaqil (qo'lda yozilgan) test — {{ d.external_test.n_samples }} satr</h3>
+        <table>
+          <tr><th>Usul</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1-macro</th></tr>
+          {% for name in ['ML (LogReg)','Regex baseline'] %}{% set mm = d.external_test[name] %}
+            <tr><td{% if 'baseline' in name %} class="muted"{% endif %}>{{ name }}</td>
+              <td>{{ mm.accuracy }}</td><td>{{ mm.precision_macro }}</td>
+              <td>{{ mm.recall_macro }}</td><td>{{ mm.f1_macro }}</td></tr>
+          {% endfor %}
+        </table>
+      {% endif %}
+
+      <h3 style="font-size:14px;margin:16px 0 4px">Sinflar bo'yicha</h3>
+      <table>
+        <tr><th>Sinf</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th></tr>
+        {% for lab in labels %}{% set c = d.per_class[lab] %}
+          <tr><td>{{ lab }}</td><td>{{ '%.3f'|format(c.precision) }}</td>
+            <td>{{ '%.3f'|format(c.recall) }}</td><td>{{ '%.3f'|format(c['f1-score']) }}</td>
+            <td>{{ c.support|int }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  {% endfor %}
+{% endif %}
+{% endblock %}

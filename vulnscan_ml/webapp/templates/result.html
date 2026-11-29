@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block body %}
+<a href="{{ url_for('index') }}" style="color:var(--accent);text-decoration:none;font-size:13px">← Yangi skan</a>
+
+{% if error %}
+  <div class="err" style="margin-top:14px">{{ error }}</div>
+{% else %}
+  {% set r = result %}
+  <h2 style="margin:14px 0 2px">{{ 'Statik' if r.scan_type=='static' else 'Dinamik' }} skan natijalari</h2>
+  <div class="muted" style="font-size:13px">Nishon: <span class="mono">{{ r.target }}</span> ·
+    {{ r.started }} → {{ r.finished }}</div>
+
+  {% if notify %}
+    <div class="card" style="margin-top:12px;padding:12px 16px">
+      <b>🔔 Ogohlantirish yuborildi</b>
+      <table style="margin-top:4px">
+        <tr><th>Kanal</th><th>Holat</th><th>Natija</th></tr>
+        {% for channel, ok, info in notify %}
+          <tr><td>{{ channel }}</td>
+            <td><span class="sev {{ 'Low' if ok else 'Critical' }}">{{ 'OK' if ok else 'XATO' }}</span></td>
+            <td class="mono">{{ info }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  {% endif %}
+
+  <div class="cards">
+    <div class="stat"><div class="n">{{ r.findings|length }}</div><div class="l">jami topilma</div></div>
+    {% for k, v in r.summary.items() %}
+      <div class="stat"><div class="n">{{ v }}</div><div class="l">{{ k }}</div></div>
+    {% endfor %}
+    {% for k, v in r.stats.items() %}
+      <div class="stat"><div class="n">{{ v }}</div><div class="l">{{ k }}</div></div>
+    {% endfor %}
+  </div>
+
+  {% if r.findings %}
+  <table>
+    <tr><th>#</th><th>Xavf</th><th>Zaiflik (CWE)</th><th>Joylashuv</th><th>Dalil</th><th>Ishonch</th><th>Model</th></tr>
+    {% for f in r.findings %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td><span class="sev {{ f.severity }}">{{ f.severity }}</span></td>
+      <td><b>{{ f.title }}</b><div class="muted" style="font-size:11px">{{ f.cwe }}</div></td>
+      <td class="mono">{{ f.location }}</td>
+      <td class="mono" style="max-width:360px">{{ f.evidence }}</td>
+      <td style="min-width:90px"><div class="bar"><i style="width:{{ (f.confidence*100)|round }}%"></i></div>
+          <span class="muted" style="font-size:11px">{{ (f.confidence*100)|round(1) }}%</span></td>
+      <td class="muted" style="font-size:11px">{{ f.model }}</td>
+    </tr>
+    <tr><td></td><td colspan="6" class="muted" style="font-size:12px;padding-top:0">
+        💡 {{ f.recommendation }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+    <div class="card" style="margin-top:10px"><b>✓ Zaiflik topilmadi.</b>
+      <span class="muted">Berilgan chegara ({{ r.stats.get('chegara') }}) bo'yicha anomaliya aniqlanmadi.</span></div>
+  {% endif %}
+
+  <div class="dl">
+    <a href="{{ url_for('download', fmt='html') }}">⤓ HTML hisobot</a>
+    <a href="{{ url_for('download', fmt='json') }}">⤓ JSON hisobot</a>
+  </div>
+{% endif %}
+{% endblock %}

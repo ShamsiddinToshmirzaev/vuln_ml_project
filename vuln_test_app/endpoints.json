@@ -1,0 +1,6 @@
+[
+  {"type": "sqli", "path": "/search", "param": "q"},
+  {"type": "sqli", "path": "/products", "param": "sort"},
+  {"type": "sqli", "path": "/user", "param": "id"},
+  {"type": "auth", "path": "/login", "user": "username", "pass": "password"}
+]

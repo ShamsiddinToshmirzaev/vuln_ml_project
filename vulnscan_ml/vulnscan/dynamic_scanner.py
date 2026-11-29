@@ -1,0 +1,170 @@
+"""Model 2 asosidagi dinamik skaner (DAST-ML).
+
+Ishlash tartibi — har bir aniqlanadigan zaiflik uchun uchta javob yig'iladi:
+  base  — zararsiz (benign) qiymat bilan,
+  probe — tekshiruv qiymati bilan,
+  alt   — nazorat (control) qiymati bilan,
+so'ng `features.dynamic_vector` orqali belgilar hisoblanib, Model 2 anomaliyani
+tasniflaydi. Skaner faqat KUZATADI va XABAR BERADI: ma'lumotni o'zgartirmaydi,
+o'chirmaydi va nishon ilovadan tashqariga chiqmaydi. Ruxsatsiz tizimlarga
+qo'llash taqiqlanadi (pastdagi --i-have-authorization bayrog'iga qarang).
+"""
+import time
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
+
+import requests
+
+from .models import DynamicModel
+from .report import Finding, ScanResult
+
+# Nazorat qiymatlari — bular "to'g'ri/noto'g'ri" javob farqini o'lchash uchun,
+# hujum emas; skaner natijaviy javoblar tuzilmasini solishtiradi.
+# Mantiqiy (boolean) zondlar — turli kontekstlarni (oddiy tenglik va LIKE '%..%' o'rami)
+# qoplash uchun izoh bilan yakunlanadi, shunda rost/yolg'on javoblar farqi ko'rinadi.
+SQLI_TRUE = "1' OR '1'='1' -- "    # mantiqan rost shart
+SQLI_FALSE = "1' AND '1'='2' -- "  # mantiqan yolg'on shart (nazorat)
+SQLI_QUOTE = "1'"                  # sintaktik buzilish (xato belgisini qidirish)
+BENIGN = "1"
+
+DEFAULT_LOGINS = [("admin", "admin"), ("admin", "password"), ("admin", "admin123"),
+                  ("root", "root"), ("root", "toor"), ("administrator", "administrator"),
+                  ("guest", "guest"), ("tomcat", "tomcat"), ("user", "user")]
+
+DEFAULT_HEADERS = {"User-Agent": "VulnScan-ML/1.0 (academic DAST scanner)"}
+
+
+class Target:
+    def __init__(self, base_url, timeout=8, delay=0.0):
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self.delay = delay
+        self.s = requests.Session()
+        self.s.headers.update(DEFAULT_HEADERS)
+
+    def get(self, url, **kw):
+        if self.delay:
+            time.sleep(self.delay)
+        t0 = time.time()
+        r = self.s.get(url, timeout=self.timeout, allow_redirects=False, **kw)
+        return r, time.time() - t0
+
+    def post(self, url, data, **kw):
+        if self.delay:
+            time.sleep(self.delay)
+        t0 = time.time()
+        r = self.s.post(url, data=data, timeout=self.timeout, allow_redirects=False, **kw)
+        return r, time.time() - t0
+
+
+def _set_param(url, name, value):
+    u = urlparse(url)
+    q = parse_qs(u.query, keep_blank_values=True)
+    q[name] = [value]
+    return u._replace(query=urlencode(q, doseq=True)).geturl()
+
+
+def _had_new_cookie(resp):
+    return bool(resp.cookies) or "set-cookie" in {k.lower() for k in resp.headers}
+
+
+# --------------------------------------------------------------- SQLi
+def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold):
+    try:
+        base_r, base_t = tgt.get(_set_param(url, param, BENIGN))
+        true_r, true_t = tgt.get(_set_param(url, param, SQLI_TRUE))
+        false_r, _ = tgt.get(_set_param(url, param, SQLI_FALSE))
+        quote_r, _ = tgt.get(_set_param(url, param, SQLI_QUOTE))
+    except requests.RequestException as e:
+        res.log.append(f"sqli so'rovi xato {url}?{param}: {e}")
+        return
+    obs = {"probe_type": "sqli",
+           "base_body": base_r.text, "base_status": base_r.status_code, "base_time": base_t,
+           "probe_body": true_r.text, "probe_status": true_r.status_code, "probe_time": true_t,
+           "alt_body": false_r.text, "error_body": quote_r.text,
+           "new_cookie": False, "redirect": False, "foreign_marker": False}
+    _classify(obs, "sqli", model, classes, res, threshold, f"{url} [param={param}]",
+              f"'{SQLI_TRUE}' vs '{SQLI_FALSE}' javoblari farqi / SQL xato belgilari")
+
+
+# --------------------------------------------------------------- Default credentials
+def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold):
+    try:
+        base_r, base_t = tgt.post(login_url, {user_field: "zz_nouser_zz", pass_field: "zz_wrongpass_zz"})
+    except requests.RequestException as e:
+        res.log.append(f"login bazaviy so'rovi xato {login_url}: {e}")
+        return
+    for u, p in DEFAULT_LOGINS:
+        try:
+            pr, pt = tgt.post(login_url, {user_field: u, pass_field: p})
+        except requests.RequestException as e:
+            res.log.append(f"login urinishi xato {u}: {e}")
+            continue
+        obs = {"probe_type": "auth",
+               "base_body": base_r.text, "base_status": base_r.status_code, "base_time": base_t,
+               "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": pt, "alt_body": "",
+               "error_body": "", "redirect": pr.status_code in (301, 302, 303),
+               "new_cookie": _had_new_cookie(pr) and not _had_new_cookie(base_r), "foreign_marker": False}
+        if _classify(obs, "default_credential", model, classes, res, threshold, f"{login_url} [{u}/***]",
+                     f"standart hisob '{u}' bilan kirish muvaffaqiyatli ko'rinadi"):
+            break   # topildi — qolgan kombinatsiyalarni sinamaymiz
+
+
+# --------------------------------------------------------------- IDOR
+def check_idor(tgt: Target, url, param, own_id, other_ids, model, classes, res: ScanResult, threshold):
+    try:
+        own_r, own_t = tgt.get(_set_param(url, param, str(own_id)))
+    except requests.RequestException as e:
+        res.log.append(f"idor bazaviy so'rovi xato: {e}")
+        return
+    for oid in other_ids:
+        try:
+            pr, pt = tgt.get(_set_param(url, param, str(oid)))
+        except requests.RequestException:
+            continue
+        foreign = (pr.status_code == 200 and pr.text != own_r.text
+                   and len(pr.text) > 0.5 * max(len(own_r.text), 1))
+        obs = {"probe_type": "idor",
+               "base_body": own_r.text, "base_status": own_r.status_code, "base_time": own_t,
+               "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": pt,
+               "alt_body": own_r.text, "error_body": "", "new_cookie": False,
+               "redirect": pr.status_code in (301, 302, 303), "foreign_marker": foreign}
+        _classify(obs, "idor", model, classes, res, threshold, f"{url} [{param}={oid}]",
+                  f"boshqa foydalanuvchi obyekti ({param}={oid}) ruxsatsiz ochildi")
+
+
+def _classify(obs, expected, model, classes, res, threshold, location, evidence):
+    pr = model.predict_proba([obs])[0]
+    best = int(pr.argmax())
+    lab = classes[best]
+    if lab == expected and lab != "normal" and pr[best] >= threshold:
+        res.findings.append(Finding(lab, location, evidence, pr[best], "Model 2 (Dinamik, RandomForest)",
+                                    {"ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)},
+                                     "probe_status": obs.get("probe_status"), "base_status": obs.get("base_status")}))
+        return True
+    return False
+
+
+def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None) -> ScanResult:
+    """endpoints — tekshiriladigan nuqtalar ro'yxati, har biri lug'at:
+        {"type":"sqli","path":"/search","param":"q"}
+        {"type":"auth","path":"/login","user":"username","pass":"password"}
+        {"type":"idor","path":"/profile","param":"id","own":1,"others":[2,3,4]}
+    """
+    model = model or DynamicModel.load()
+    classes = model.classes_
+    tgt = Target(base_url, delay=delay)
+    res = ScanResult("dynamic", base_url)
+    for ep in endpoints:
+        url = urljoin(tgt.base_url + "/", ep["path"].lstrip("/"))
+        t = ep["type"]
+        if progress:
+            progress(f"tekshirilmoqda: {t} → {url}")
+        if t == "sqli":
+            check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold)
+        elif t == "auth":
+            check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"), model, classes, res, threshold)
+        elif t == "idor":
+            check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others", [2, 3, 4, 5]), model, classes, res, threshold)
+    res.stats = {"endpointlar": len(endpoints), "chegara": threshold}
+    res.finish()
+    return res

@@ -1,0 +1,185 @@
+# VulnScan-ML — ikki mashinali o'qitish modeli asosidagi zaiflik skaneri
+
+**Magistrlik dissertatsiyasi uchun dasturiy ta'minot.**
+Tizim to'rtta zaiflik sinfini aniqlaydi va ular haqida hisobot beradi:
+
+| Zaiflik | CWE | Qaysi model aniqlaydi |
+|---|---|---|
+| SQL Injection | CWE-89 | Model 1 (statik) va Model 2 (dinamik) |
+| Hardcoded Credentials (kodga qattiq yozilgan maxfiy ma'lumot) | CWE-798 | Model 1 (statik) |
+| Default Credentials (standart login/parol) | CWE-1392 | Model 2 (dinamik) |
+| IDOR (Insecure Direct Object Reference) | CWE-639 | Model 2 (dinamik) |
+
+Dissertatsiyaning markaziy g'oyasi — zaifliklarni **ikki mustaqil ML model** bilan,
+ikki xil nuqtai nazardan aniqlash:
+
+* **Model 1 — statik tahlil (SAST-ML):** manba kodni bajarmasdan, satrma-satr tahlil qiladi.
+* **Model 2 — dinamik tahlil (DAST-ML):** ishlab turgan web-ilovaga zondlar yuborib,
+  javoblardagi anomaliyani tahlil qiladi.
+
+---
+
+## 1. Arxitektura
+
+```
+                       ┌──────────────────────────────┐
+   manba kod  ───────► │  MODEL 1 — StaticModel        │ ──► safe / sqli / hardcoded
+   (.py .php .java …)   │  TF-IDF(char+token) + 15 belgi │
+                       │  Logistic Regression          │
+                       └──────────────────────────────┘
+
+                       ┌──────────────────────────────┐
+   jonli ilova ──zond─►│  MODEL 2 — DynamicModel       │ ──► normal / sqli /
+   (HTTP so'rovlar)     │  17 ta javob-farq belgisi      │      default_credential / idor
+                       │  Random Forest                │
+                       └──────────────────────────────┘
+                                   │
+                                   ▼
+             Topilmalar (Finding) → JSON / HTML hisobot + Flask web-UI
+```
+
+### Model 1 — statik (SAST-ML)
+Har bir kod satri uchun belgilar:
+- **TF-IDF** — belgi n-gramlari (2–5, `char_wb`) + token n-gramlari (1–2). Satr literallari
+  normallashtiriladi: maxfiy qiymatlar mazmuni entropiya bo'yicha `STRHI/STRLO` teglariga
+  almashtiriladi, shunda model aniq parol matniga emas, **kod tuzilmasiga** o'rganadi.
+- **15 ta qo'lda tuzilgan belgi:** literal entropiyasi, SQL kalit so'zlari, satr
+  konkatenatsiyasi (`+`, `.format`, f-string), parametrlangan so'rov belgisi (`?`, `%s`),
+  maxfiy nomlar (`password`, `api_key`…), muhit o'zgaruvchisi chaqiruvi (`os.environ`,
+  `getenv`, `${VAR}`), mashhur kalit formatlari (AWS `AKIA…`, GitHub `ghp_…`),
+  o'rin-egallovchi (placeholder) qiymatlar, `def/decorator` qatori, HTML literal va h.k.
+
+### Model 2 — dinamik (DAST-ML)
+Skaner har bir tekshiruv nuqtasi uchun **uchta javob** yig'adi: `base` (zararsiz qiymat),
+`probe` (tekshiruv qiymati) va `alt` (nazorat qiymati). 17 ta belgi shulardan hisoblanadi:
+javoblar o'xshashligi (`SequenceMatcher`), status kodlar farqi, javob uzunligi nisbati,
+SQL xato matnining paydo bo'lishi, muvaffaqiyat/muvaffaqiyatsizlik kalit so'zlari, yangi
+sessiya cookie, redirect, javob vaqti farqi (vaqtga asoslangan SQLi uchun), boshqa
+foydalanuvchi obyektining belgisi (IDOR uchun).
+
+> Muhim: o'qitish va real skanerlashda **aynan bir xil** belgi-ajratish funksiyasi
+> (`vulnscan/features.py`) ishlatiladi — bu modelning jonli ilovada ham ishlashini ta'minlaydi.
+
+---
+
+## 2. Natijalar
+
+O'qitish `python train.py` orqali bajariladi (datasetlar avtomatik yaratiladi).
+Barcha raqamlar `reports/metrics.json` faylidan olingan; grafiklar `reports/` da (`cm_static.png`,
+`cm_dynamic.png`, `feature_importance_dynamic.png`).
+
+### Model 1 — statik
+| Algoritm | F1-macro (test) |
+|---|---|
+| **Logistic Regression (asosiy)** | **1.000** |
+| Linear SVC | 1.000 |
+| Random Forest | 0.993 |
+| Regex baseline (an'anaviy) | 0.644 |
+
+- 5-fold CV F1-macro: **0.9988 ± 0.0010** (6000 namuna)
+- **Mustaqil, qo'lda yozilgan test** (73 satr, shablonlardan tashqari, 5 til):
+  **ML F1 = 0.987** vs Regex baseline 0.676.
+
+### Model 2 — dinamik
+| Algoritm | F1-macro (test) |
+|---|---|
+| **Random Forest (asosiy)** | **0.9994** |
+| Gradient Boosting | 0.9987 |
+| Logistic Regression | 0.9956 |
+| Rule baseline (an'anaviy) | 0.635 |
+
+- 5-fold CV F1-macro: **0.9985 ± 0.0013** (8000 kuzatuv)
+- Eng muhim belgilar: `foreign_marker` (IDOR), `sim_probe_alt`, `fail_kw`, `probe_sqli`.
+
+### Skaner darajasidagi baholash (`benchmark.py`)
+Jonli ilovalarga qarshi:
+- **Zaif ilova** (`demo_app/vulnerable_app.py`): aniqlash darajasi **3/3 = 100%**.
+- **Xavfsiz ilova** (`demo_app/secure_app.py`): **0 ta noto'g'ri ishorat**.
+
+> Ikkala modelda ham ML yondashuv an'anaviy qoidaga (regex/signature) asoslangan
+> yondashuvdan sezilarli ustun — dissertatsiyaning asosiy xulosasi.
+
+---
+
+## 3. O'rnatish va ishga tushirish
+
+```bash
+pip install -r requirements.txt      # yoki: ./run.sh install
+python train.py                      # modellarni o'qitish (./run.sh train)
+```
+
+### Web-interfeys (Flask)
+```bash
+python webapp/app.py                 # http://127.0.0.1:5000  (./run.sh web)
+```
+- **Statik skan:** kod matnini yopishtiring yoki `.zip` loyiha yuklang.
+- **Dinamik skan:** nishon URL va (ixtiyoriy) endpointlar JSON. Ruxsat katagi majburiy.
+- **Modellar metrikasi** sahifasi barcha jadvallarni ko'rsatadi.
+- Natijalarni HTML/JSON hisobot sifatida yuklab olish mumkin.
+
+### Buyruq qatori (CLI)
+```bash
+python cli.py static ./demo_app --out reports/static.html
+python cli.py dynamic http://127.0.0.1:5001 --authorize --out reports/dynamic.json
+```
+
+### Ogohlantirish yuborish (Webhook / Slack / Telegram)
+Skan tugagach, belgilangan xavf darajasidan yuqori topilmalar tashqi kanalga yuboriladi.
+```bash
+# Umumiy webhook
+python cli.py dynamic http://127.0.0.1:5001 --authorize \
+    --notify-webhook https://example.com/hook --notify-min High
+
+# Slack
+python cli.py static ./demo_app --notify-slack https://hooks.slack.com/services/XXX
+
+# Telegram
+python cli.py static ./demo_app \
+    --telegram-token 123456:ABC-... --telegram-chat -1001234567890
+```
+Muhit o'zgaruvchilari orqali ham sozlash mumkin: `VULNSCAN_WEBHOOK_URL`,
+`VULNSCAN_SLACK_WEBHOOK`, `VULNSCAN_TELEGRAM_TOKEN`, `VULNSCAN_TELEGRAM_CHAT_ID`,
+`VULNSCAN_NOTIFY_MIN`. Web-UI'da har bir forma ostidagi "🔔 Ogohlantirish yuborish"
+bo'limida ham kiritiladi. Faqat `--notify-min` (default: `High`) darajasidan yuqori
+zaifliklar yuboriladi.
+
+### Namoyish (demo)
+```bash
+python demo_app/vulnerable_app.py    # ataylab zaif ilova :5001
+python demo_app/secure_app.py        # xavfsiz variant   :5002
+python benchmark.py                  # ikkalasiga qarshi baholash
+```
+
+---
+
+## 4. Loyiha tuzilmasi
+```
+vulnscan_ml/
+├── vulnscan/              # kutubxona (modellar, belgilar, skanerlar)
+│   ├── features.py        #   ikkala model uchun belgi-ajratish
+│   ├── models.py          #   StaticModel (Model 1), DynamicModel (Model 2)
+│   ├── static_scanner.py  #   Model 1 asosidagi fayl/papka skaneri
+│   ├── dynamic_scanner.py #   Model 2 asosidagi HTTP skaneri
+│   ├── baseline.py        #   taqqoslash uchun an'anaviy regex/qoida detektorlari
+│   └── report.py          #   Finding/ScanResult + HTML hisobot
+├── datasets/              # sintetik dataset generatorlari + mustaqil test to'plami
+├── demo_app/              # zaif va xavfsiz namunaviy Flask ilovalar
+├── webapp/                # Flask web-interfeys (templates/ bilan)
+├── train.py               # o'qitish, baholash, algoritm taqqoslovi, grafiklar
+├── cli.py                 # buyruq qatori interfeysi
+├── benchmark.py           # skaner darajasidagi baholash
+├── models/                # saqlangan modellar (.joblib)
+└── reports/               # metrics.json/md + grafiklar
+```
+
+---
+
+## 5. Cheklovlar va axloqiy eslatma
+- O'quv to'plamlari **sintetik** (shablon asosida generatsiya qilingan). Real loyihalarda
+  F1 biroz pastroq bo'lishi tabiiy; `datasets/external_static_test.csv` qo'lda yozilgan
+  mustaqil holatlar bilan buni qisman tekshiradi. Kelgusi ish — real ochiq kodli
+  omborlar va CVE ma'lumotlari bilan to'ldirish.
+- **Dinamik skaner faqat sizga tegishli yoki yozma ruxsat berilgan tizimlarda** ishlatilsin.
+  CLI `--authorize`, web-UI esa majburiy ruxsat katagini talab qiladi. Ruxsatsiz
+  skanerlash qonunga ziddir.
+- `demo_app/vulnerable_app.py` **ataylab zaif**; faqat `localhost`da, namoyish uchun.

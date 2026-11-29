@@ -1,0 +1,22 @@
+# vuln_ml_project
+
+Magistrlik dissertatsiyasi uchun ikki qism:
+
+- **`vulnscan_ml/`** — ikki mashinali o'qitish modeli asosidagi zaiflik skaneri
+  (SQL Injection, Default Credentials, IDOR, Hardcoded Credentials). Statik (SAST-ML)
+  va dinamik (DAST-ML) modellar, Flask web-UI, CLI, Webhook/Slack/Telegram ogohlantirish.
+  Batafsil: [`vulnscan_ml/README.md`](vulnscan_ml/README.md).
+
+- **`vuln_test_app/`** — ataylab zaif (SQLi + Hardcoded) namunaviy Flask ilovasi,
+  skanerni sinash uchun nishon. Batafsil: [`vuln_test_app/README.md`](vuln_test_app/README.md).
+
+## Tez boshlash
+```bash
+cd vulnscan_ml
+pip install -r requirements.txt
+python train.py          # modellarni o'qitish
+python webapp/app.py      # web-UI: http://127.0.0.1:5000
+```
+
+> ⚠️ `vuln_test_app` va `vulnscan_ml/demo_app` ataylab zaif — faqat localhost'da,
+> o'quv/test maqsadida ishlating.

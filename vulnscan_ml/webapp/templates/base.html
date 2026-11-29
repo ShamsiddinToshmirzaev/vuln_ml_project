@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}VulnScan-ML{% endblock %}</title>
+<style>
+:root{--bg:#0f1420;--panel:#171d2b;--line:#263044;--txt:#e6ebf2;--muted:#8a96ab;--accent:#4c8dff;
+--crit:#ff5a5a;--high:#ff9f43;--med:#ffd43b;--low:#51cf66;}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Arial;background:var(--bg);color:var(--txt)}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:14px 28px;display:flex;align-items:center;gap:24px}
+header h1{font-size:18px;margin:0;letter-spacing:.3px}
+header .logo{color:var(--accent);font-weight:800}
+nav a{color:var(--muted);text-decoration:none;margin-right:18px;font-size:14px}
+nav a:hover,nav a.active{color:var(--txt)}
+main{max-width:1060px;margin:28px auto;padding:0 20px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}
+.card h2{margin:0 0 4px;font-size:16px}
+.card p.hint{color:var(--muted);font-size:13px;margin:0 0 14px}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+input[type=text],input[type=url],input[type=number],textarea,select{width:100%;background:#0c1118;border:1px solid var(--line);
+border-radius:8px;color:var(--txt);padding:9px 11px;font-size:13px;font-family:ui-monospace,Consolas,monospace}
+textarea{min-height:150px;resize:vertical}
+.row{display:flex;gap:12px}.row>div{flex:1}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:11px 18px;font-size:14px;cursor:pointer;margin-top:16px;font-weight:600}
+button:hover{filter:brightness(1.08)}
+.check{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12.5px;color:var(--muted)}
+.check input{margin-top:2px}
+.warn{background:#2a1c10;border:1px solid #5a3a16;color:#ffce9e;padding:10px 12px;border-radius:8px;font-size:12.5px;margin-top:10px}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{border-bottom:1px solid var(--line);padding:9px 8px;text-align:left;font-size:13px;vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.sev{padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:700;color:#10151f}
+.sev.Critical{background:var(--crit);color:#fff}.sev.High{background:var(--high)}.sev.Medium{background:var(--med)}.sev.Low{background:var(--low)}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}
+.cards{display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 18px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 20px;min-width:120px}
+.stat .n{font-size:28px;font-weight:800}.stat .l{color:var(--muted);font-size:12px}
+.bar{height:8px;background:#0c1118;border-radius:6px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--accent)}
+.muted{color:var(--muted)} .dl{margin-top:16px}.dl a{color:var(--accent);margin-right:16px;text-decoration:none;font-size:13px}
+code.k{background:#0c1118;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:12px}
+.err{background:#2a1013;border:1px solid #5a1b22;color:#ffb3ba;padding:14px;border-radius:10px}
+.tag{display:inline-block;background:#0c1118;border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="logo">⬡ VulnScan-ML</span></h1>
+  <nav>
+    <a href="{{ url_for('index') }}">Skanerlash</a>
+    <a href="{{ url_for('metrics') }}">Modellar metrikasi</a>
+  </nav>
+  <span class="muted" style="margin-left:auto;font-size:12px">2 ML model · SQLi · Default creds · IDOR · Hardcoded</span>
+</header>
+<main>{% block body %}{% endblock %}</main>
+</body>
+</html>

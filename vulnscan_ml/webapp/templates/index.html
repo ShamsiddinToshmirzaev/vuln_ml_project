@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% macro notify_fields() %}
+  <details style="margin-top:14px">
+    <summary style="cursor:pointer;color:var(--muted);font-size:13px">🔔 Ogohlantirish yuborish (ixtiyoriy) — Webhook / Slack / Telegram</summary>
+    <label>Umumiy webhook URL</label>
+    <input type="url" name="notify_webhook" placeholder="https://example.com/hook">
+    <label>Slack Incoming Webhook URL</label>
+    <input type="url" name="notify_slack" placeholder="https://hooks.slack.com/services/...">
+    <div class="row">
+      <div><label>Telegram bot tokeni</label><input type="text" name="telegram_token" placeholder="123456:ABC-..."></div>
+      <div><label>Telegram chat ID</label><input type="text" name="telegram_chat" placeholder="-1001234567890"></div>
+    </div>
+    <label>Minimal xavf darajasi</label>
+    <select name="notify_min">
+      <option value="Critical">Critical</option>
+      <option value="High" selected>High</option>
+      <option value="Medium">Medium</option>
+      <option value="Low">Low</option>
+    </select>
+  </details>
+{% endmacro %}
+{% block body %}
+<div class="grid">
+
+  <form class="card" method="post" action="{{ url_for('scan_static') }}" enctype="multipart/form-data">
+    <h2>① Statik skan — Model 1 (SAST-ML)</h2>
+    <p class="hint">Manba kodni satrma-satr tahlil qiladi: <b>SQL Injection</b> va
+      <b>Hardcoded Credentials</b>. Kod matnini yopishtiring yoki <code class="k">.zip</code> loyiha yuklang.</p>
+    <label>Kod matni</label>
+    <textarea name="code" placeholder='query = "SELECT * FROM users WHERE id=" + user_id
+password = "P@ssw0rd123"'></textarea>
+    <label>yoki loyiha arxivi (.zip)</label>
+    <input type="file" name="archive" accept=".zip,.py,.php,.java,.js,.ts,.cs,.go,.rb,.env,.yml,.yaml,.properties,.json">
+    <div class="row">
+      <div><label>Ishonch chegarasi</label><input type="number" name="threshold" value="0.6" step="0.05" min="0" max="1"></div>
+    </div>
+    {{ notify_fields() }}
+    <button type="submit">Statik skanni ishga tushirish</button>
+  </form>
+
+  <form class="card" method="post" action="{{ url_for('scan_dynamic') }}">
+    <h2>② Dinamik skan — Model 2 (DAST-ML)</h2>
+    <p class="hint">Ishlab turgan web-ilovaga zondlar yuboradi: <b>SQL Injection</b>,
+      <b>Default Credentials</b>, <b>IDOR</b>. Javob anomaliyalarini model tasniflaydi.</p>
+    <label>Nishon URL</label>
+    <input type="url" name="url" placeholder="http://127.0.0.1:5001" required>
+    <label>Endpointlar (JSON, ixtiyoriy — bo'sh qoldirilsa demo konfiguratsiyasi)</label>
+    <textarea name="endpoints" style="min-height:120px" placeholder='[
+  {"type":"sqli","path":"/search","param":"q"},
+  {"type":"auth","path":"/login","user":"username","pass":"password"},
+  {"type":"idor","path":"/profile","param":"id","own":1,"others":[2,3,4]}
+]'></textarea>
+    <div class="row">
+      <div><label>Ishonch chegarasi</label><input type="number" name="threshold" value="0.6" step="0.05" min="0" max="1"></div>
+      <div><label>Kechikish (s)</label><input type="number" name="delay" value="0" step="0.1" min="0"></div>
+    </div>
+    <div class="warn">⚠ Dinamik skanerlash faqat <b>o'zingizga tegishli</b> yoki <b>yozma ruxsat</b>
+      berilgan tizimlarda qonuniy. Ruxsatsiz skanerlash jinoiy javobgarlikka olib kelishi mumkin.</div>
+    <label class="check"><input type="checkbox" name="authorize" value="1" required>
+      Nishon tizimni xavfsizlik tekshiruvidan o'tkazishga ruxsatim borligini tasdiqlayman.</label>
+    {{ notify_fields() }}
+    <button type="submit">Dinamik skanni ishga tushirish</button>
+  </form>
+
+</div>
+
+<div class="card" style="margin-top:20px">
+  <h2>Qanday ishlaydi</h2>
+  <p class="hint">Tizim ikki mustaqil mashinali o'qitish modelidan iborat:</p>
+  <table>
+    <tr><th>Model</th><th>Turi</th><th>Kirish</th><th>Belgilar</th><th>Sinflar</th><th>Algoritm</th></tr>
+    <tr><td><b>Model 1</b></td><td>Statik (SAST)</td><td>kod satri</td>
+        <td>TF-IDF (belgi+token n-gram) + 15 qo'lda belgi</td>
+        <td><span class="tag">safe</span> <span class="tag">sqli</span> <span class="tag">hardcoded</span></td>
+        <td>Logistic Regression</td></tr>
+    <tr><td><b>Model 2</b></td><td>Dinamik (DAST)</td><td>HTTP zond kuzatuvi</td>
+        <td>17 ta javob-farq belgisi (o'xshashlik, status, xato, vaqt...)</td>
+        <td><span class="tag">normal</span> <span class="tag">sqli</span> <span class="tag">default_cred</span> <span class="tag">idor</span></td>
+        <td>Random Forest</td></tr>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,80 @@
+{
+  "scan_type": "dynamic",
+  "target": "http://127.0.0.1:5001",
+  "started": "2026-11-29T18:35:53",
+  "finished": "2026-11-29T18:35:54",
+  "findings": [
+    {
+      "vuln_type": "default_credential",
+      "location": "http://127.0.0.1:5001/login [admin/***]",
+      "evidence": "standart hisob 'admin' bilan kirish muvaffaqiyatli ko'rinadi",
+      "confidence": 0.675,
+      "model": "Model 2 (Dinamik, RandomForest)",
+      "details": {
+        "ehtimolliklar": {
+          "default_credential": 0.675,
+          "idor": 0.0,
+          "normal": 0.325,
+          "sqli": 0.0
+        },
+        "probe_status": 200,
+        "base_status": 200
+      },
+      "title": "Standart (default) login/parol",
+      "severity": "Critical",
+      "cwe": "CWE-1392",
+      "recommendation": "Standart hisob ma'lumotlarini o'zgartiring, birinchi kirishda parol almashtirishni majburiy qiling, brute-force himoyasini yoqing."
+    },
+    {
+      "vuln_type": "idor",
+      "location": "http://127.0.0.1:5001/profile [id=2]",
+      "evidence": "boshqa foydalanuvchi obyekti (id=2) ruxsatsiz ochildi",
+      "confidence": 0.9,
+      "model": "Model 2 (Dinamik, RandomForest)",
+      "details": {
+        "ehtimolliklar": {
+          "default_credential": 0.0,
+          "idor": 0.9,
+          "normal": 0.1,
+          "sqli": 0.0
+        },
+        "probe_status": 200,
+        "base_status": 200
+      },
+      "title": "IDOR (Insecure Direct Object Reference)",
+      "severity": "High",
+      "cwe": "CWE-639",
+      "recommendation": "Har bir obyektga murojaatda server tomonida egalik/ruxsat tekshiruvini bajaring; ketma-ket ID o'rniga UUID ishlating."
+    },
+    {
+      "vuln_type": "idor",
+      "location": "http://127.0.0.1:5001/profile [id=3]",
+      "evidence": "boshqa foydalanuvchi obyekti (id=3) ruxsatsiz ochildi",
+      "confidence": 0.898,
+      "model": "Model 2 (Dinamik, RandomForest)",
+      "details": {
+        "ehtimolliklar": {
+          "default_credential": 0.0,
+          "idor": 0.898,
+          "normal": 0.102,
+          "sqli": 0.0
+        },
+        "probe_status": 200,
+        "base_status": 200
+      },
+      "title": "IDOR (Insecure Direct Object Reference)",
+      "severity": "High",
+      "cwe": "CWE-639",
+      "recommendation": "Har bir obyektga murojaatda server tomonida egalik/ruxsat tekshiruvini bajaring; ketma-ket ID o'rniga UUID ishlating."
+    }
+  ],
+  "stats": {
+    "endpointlar": 3,
+    "chegara": 0.6
+  },
+  "log": [],
+  "summary": {
+    "default_credential": 1,
+    "idor": 2
+  }
+}

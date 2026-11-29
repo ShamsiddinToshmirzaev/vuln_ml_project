@@ -1,0 +1,74 @@
+code,label
+"rows = db.session.execute(""SELECT * FROM invoices WHERE customer = '%s'"" % request.args['c'])",sqli
+"$res = $pdo->query(""SELECT name FROM members WHERE id = "" . $id);",sqli
+"query := ""SELECT * FROM accounts WHERE email = '"" + email + ""'""",sqli
+"rows, err := db.Query(fmt.Sprintf(""SELECT * FROM users WHERE name='%s'"", name))",sqli
+"User.where(""name = '#{params[:name]}'"")",sqli
+"ActiveRecord::Base.connection.execute(""DELETE FROM carts WHERE id = #{params[:id]}"")",sqli
+"val sql = ""SELECT * FROM items WHERE owner = '"" + owner + ""'""",sqli
+"jdbcTemplate.queryForList(""SELECT * FROM logs WHERE level = '"" + level + ""'"");",sqli
+"cur.execute('SELECT id FROM tickets WHERE subject LIKE ""%' + kw + '%""')",sqli
+"knex.raw(`SELECT * FROM sessions WHERE token = '${token}'`)",sqli
+"sequelize.query(""SELECT * FROM Products WHERE category = '"" + req.query.category + ""'"")",sqli
+"$sql = ""UPDATE profiles SET bio = '{$_POST['bio']}' WHERE uid = $uid"";",sqli
+"cmd.CommandText = ""SELECT * FROM Orders WHERE CustomerID = '"" + txtId.Text + ""'"";",sqli
+"conn.execute(""INSERT INTO comments (body) VALUES ('%s')"" % comment)",sqli
+"sql = ""SELECT * FROM grades WHERE student_id = "" + str(sid)",sqli
+"String q = String.format(""SELECT * FROM users WHERE login='%s'"", login);",sqli
+"db.all(`SELECT * FROM notes WHERE title LIKE '%${q}%'`, cb)",sqli
+"$stmt = $mysqli->query(""SELECT * FROM news WHERE slug = '"" . $_GET['slug'] . ""'"");",sqli
+"cursor.execute(""SELECT * FROM t WHERE x = '{}' AND y = '{}'"".format(a, b))",sqli
+"Model.objects.extra(where=[""name = '%s'"" % name])",sqli
+"rows = db.session.execute(text(""SELECT * FROM invoices WHERE customer = :c""), {""c"": cid})",safe
+"$stmt = $pdo->prepare(""SELECT name FROM members WHERE id = :id""); $stmt->execute(['id' => $id]);",safe
+"rows, err := db.Query(""SELECT * FROM users WHERE name = $1"", name)",safe
+"User.where(name: params[:name])",safe
+"User.where(""name = ?"", params[:name])",safe
+"jdbcTemplate.queryForList(""SELECT * FROM logs WHERE level = ?"", level);",safe
+"knex('sessions').where({ token }).first()",safe
+"sequelize.query(""SELECT * FROM Products WHERE category = ?"", { replacements: [cat] })",safe
+"cmd.CommandText = ""SELECT * FROM Orders WHERE CustomerID = @id"";",safe
+"conn.execute(""INSERT INTO comments (body) VALUES (?)"", (comment,))",safe
+"cur.execute(""SELECT version()"")",safe
+"stmt = select(User).where(User.email == email)",safe
+"db.all(""SELECT * FROM notes WHERE title LIKE ?"", [`%${q}%`], cb)",safe
+"return render(request, ""index.html"", {""items"": items})",safe
+"total = sum(item.price * item.qty for item in cart)",safe
+"if err != nil { return nil, err }",safe
+"greeting = ""Salom, "" + user.first_name",safe
+"logger.info(""User %s logged in"", username)",safe
+"timeout = int(os.environ.get(""TIMEOUT"", ""30""))",safe
+"password = request.form[""password""]",safe
+"if check_password_hash(user.pw_hash, password):",safe
+"DB_PASSWORD = os.environ.get(""DB_PASSWORD"")",safe
+"api_key := os.Getenv(""API_KEY"")",safe
+"val token = BuildConfig.API_TOKEN",safe
+"SECRET_KEY = env(""DJANGO_SECRET_KEY"")",safe
+"password: ${DB_PASSWORD}",safe
+"spring.datasource.password=${SPRING_DS_PASSWORD}",safe
+"const secret = await getSecret(""prod/jwt"");",safe
+"token = keyring.get_password(""myapp"", user)",safe
+"password_confirmation = forms.CharField(widget=forms.PasswordInput())",safe
+"def reset_password(user, new_password):",safe
+"MIN_PASSWORD_LENGTH = 12",safe
+"placeholder=""Enter your password""",safe
+"SECRET_KEY = 'django-insecure-8f#k2l!x9q@z7w$m4n^b6v&c1x*e3r5t'",hardcoded_credential
+"DATABASES = {'default': {'USER': 'postgres', 'PASSWORD': 'Pg$ecret2024'}}",hardcoded_credential
+"spring.datasource.password=Sup3rS3cret!",hardcoded_credential
+"password: hunter2",hardcoded_credential
+"DB_PASSWORD=Qwerty!2345",hardcoded_credential
+"AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLQ",hardcoded_credential
+"const stripe = require('stripe')('sk_live_EXAMPLE_FAKE_key');",hardcoded_credential
+"apiKey := ""a3f9c1e7b2d84f6a9e0c5b1d7f3a8e2c""",hardcoded_credential
+"val dbPassword = ""admin@123""",hardcoded_credential
+"smtp.login(""noreply@company.uz"", ""Mail2024pass"")",hardcoded_credential
+"redis.Redis(host='cache', port=6379, password='r3d1sP@ss')",hardcoded_credential
+"jwt.encode(payload, ""my-very-secret-jwt-key-9876"", algorithm=""HS256"")",hardcoded_credential
+"ftp.login('admin', 'ftp_pass_2023')",hardcoded_credential
+"curl -u admin:S3cretPass https://api.internal/v1",hardcoded_credential
+"GITHUB_TOKEN = ""ghp_EXAMPLE_FAKE_token""",hardcoded_credential
+"private const string ConnStr = ""Server=sql01;User Id=sa;Password=P@55w0rd;"";",hardcoded_credential
+"$config['db_pass'] = 'mysqlroot2022';",hardcoded_credential
+"""client_secret"": ""9d8f7e6c5b4a3f2e1d0c9b8a7f6e5d4c""",hardcoded_credential
+"Authorization: Basic YWRtaW46cGFzc3dvcmQxMjM=",hardcoded_credential
+"slack_webhook_token = 'xoxb-EXAMPLE-FAKE-token'",hardcoded_credential

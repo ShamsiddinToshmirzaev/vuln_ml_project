@@ -1,0 +1,219 @@
+{
+  "static": {
+    "external_test": {
+      "n_samples": 73,
+      "ML (LogReg)": {
+        "accuracy": 0.9863,
+        "precision_macro": 0.9841,
+        "recall_macro": 0.9899,
+        "f1_macro": 0.9867
+      },
+      "Regex baseline": {
+        "accuracy": 0.726,
+        "precision_macro": 0.8562,
+        "recall_macro": 0.6732,
+        "f1_macro": 0.6756
+      }
+    },
+    "n_samples": 6000,
+    "comparison": {
+      "LogisticRegression": {
+        "accuracy": 1.0,
+        "precision_macro": 1.0,
+        "recall_macro": 1.0,
+        "f1_macro": 1.0,
+        "train_sec": 1.93
+      },
+      "LinearSVC": {
+        "accuracy": 1.0,
+        "precision_macro": 1.0,
+        "recall_macro": 1.0,
+        "f1_macro": 1.0,
+        "train_sec": 3.92
+      },
+      "RandomForest": {
+        "accuracy": 0.9933,
+        "precision_macro": 0.9935,
+        "recall_macro": 0.9933,
+        "f1_macro": 0.9933,
+        "train_sec": 3.28
+      },
+      "Regex baseline": {
+        "accuracy": 0.655,
+        "precision_macro": 0.7912,
+        "recall_macro": 0.655,
+        "f1_macro": 0.6436
+      }
+    },
+    "cv_f1_mean": 0.9988,
+    "cv_f1_std": 0.001,
+    "per_class": {
+      "safe": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 400.0
+      },
+      "sqli": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 400.0
+      },
+      "hardcoded_credential": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 400.0
+      },
+      "accuracy": 1.0,
+      "macro avg": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 1200.0
+      },
+      "weighted avg": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 1200.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        400,
+        0,
+        0
+      ],
+      [
+        0,
+        400,
+        0
+      ],
+      [
+        0,
+        0,
+        400
+      ]
+    ]
+  },
+  "dynamic": {
+    "n_samples": 8000,
+    "comparison": {
+      "RandomForest": {
+        "accuracy": 0.9994,
+        "precision_macro": 0.9991,
+        "recall_macro": 0.9997,
+        "f1_macro": 0.9994,
+        "train_sec": 0.92
+      },
+      "GradientBoosting": {
+        "accuracy": 0.9988,
+        "precision_macro": 0.9994,
+        "recall_macro": 0.9981,
+        "f1_macro": 0.9987,
+        "train_sec": 3.33
+      },
+      "LogisticRegression": {
+        "accuracy": 0.9956,
+        "precision_macro": 0.9935,
+        "recall_macro": 0.9978,
+        "f1_macro": 0.9956,
+        "train_sec": 0.06
+      },
+      "Rule baseline": {
+        "accuracy": 0.6787,
+        "precision_macro": 0.7191,
+        "recall_macro": 0.6345,
+        "f1_macro": 0.6353
+      }
+    },
+    "cv_f1_mean": 0.9985,
+    "cv_f1_std": 0.0013,
+    "per_class": {
+      "normal": {
+        "precision": 1.0,
+        "recall": 0.9987593052109182,
+        "f1-score": 0.9993792675356921,
+        "support": 806.0
+      },
+      "sqli": {
+        "precision": 0.9962121212121212,
+        "recall": 1.0,
+        "f1-score": 0.9981024667931688,
+        "support": 263.0
+      },
+      "default_credential": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 266.0
+      },
+      "idor": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 265.0
+      },
+      "accuracy": 0.999375,
+      "macro avg": {
+        "precision": 0.9990530303030303,
+        "recall": 0.9996898263027295,
+        "f1-score": 0.9993704335822152,
+        "support": 1600.0
+      },
+      "weighted avg": {
+        "precision": 0.9993773674242425,
+        "recall": 0.999375,
+        "f1-score": 0.9993753990002321,
+        "support": 1600.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        805,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        263,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        266,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        265
+      ]
+    ],
+    "feature_importance": {
+      "probe_sqli": 0.1023,
+      "probe_auth": 0.0778,
+      "probe_idor": 0.0948,
+      "status_base_2xx": 0.0053,
+      "status_probe_2xx": 0.0196,
+      "status_changed": 0.0176,
+      "sim_probe_base": 0.059,
+      "sim_alt_base": 0.0823,
+      "sim_probe_alt": 0.1108,
+      "len_ratio": 0.0402,
+      "sql_error": 0.0309,
+      "success_kw": 0.0061,
+      "fail_kw": 0.1034,
+      "new_session_cookie": 0.0251,
+      "redirect": 0.0043,
+      "time_delta": 0.0213,
+      "foreign_marker": 0.1992
+    }
+  }
+}

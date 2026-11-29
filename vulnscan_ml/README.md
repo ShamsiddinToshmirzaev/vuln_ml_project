@@ -191,6 +191,29 @@ So'ng oddiygina `python cli.py static ./myproject` — ogohlantirish o'zi ketadi
 (Qidirish tartibi: `--config` → `VULNSCAN_CONFIG` → `vulnscan.config.json` → `~/.vulnscan.json`.
 Bu fayl shaxsiy — `.gitignore`'da, GitHub'ga yuklanmaydi.)
 
+### Telegram'ga ulash (qadamba-qadam)
+1. Telegram'da **@BotFather** ni oching → `/newbot` → bot nomини bering → **token** oladi
+   (masalan `123456789:AAE...`).
+2. O'z botingizga Telegram'da biror xabar yozing (masalan "salom") — shart, aks holda
+   chat ko'rinmaydi.
+3. Chat ID ni toping:
+   ```bash
+   python cli.py telegram-chatid --telegram-token 123456789:AAE...
+   ```
+   Chiqqan `chat_id` ni oling (shaxsiy chat uchun musbat son, guruh uchun manfiy `-100...`).
+4. `vulnscan.config.json` ga yozing:
+   ```json
+   { "notify": { "telegram_token": "123456789:AAE...", "telegram_chat_id": "852...", "min_severity": "High" } }
+   ```
+5. Sinab ko'ring:
+   ```bash
+   python cli.py notify-test
+   ```
+   `[OK] telegram` chiqsa va Telegram'ga xabar kelsa — tayyor. Endi har bir skan avtomatik yuboradi.
+
+Guruhga yuborish uchun botni guruhga qo'shing, guruhda bir xabar yozing, so'ng 3-qadamni
+takrorlang (chat_id manfiy bo'ladi).
+
 ### Avtomatik kuzatuv (watch rejimi)
 Nishonlarni davriy skanerlab, **faqat yangi** zaifliklar topilsa xabar yuboradi
 (holat faylida saqlanadi — takror ogohlantirmaydi). Nishonlar config'ning `watch`

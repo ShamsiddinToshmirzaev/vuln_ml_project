@@ -82,6 +82,12 @@ def main():
     w.add_argument("--interval", type=int, default=None, help="skanlar orasidagi oraliq (soniya)")
     w.add_argument("--once", action="store_true", help="bir marta skanerlab chiqish (cron/scheduled task uchun)")
 
+    ci = sub.add_parser("telegram-chatid", help="Telegram chat ID ni topish (avval botga biror xabar yozing)")
+    ci.add_argument("--telegram-token", required=True, help="BotFather bergan token")
+
+    nt = sub.add_parser("notify-test", help="Sinov ogohlantirish yuborish (config/bayroqlar bo'yicha)")
+    _add_notify_args(nt)
+
     a = ap.parse_args()
     if a.cmd == "static":
         from vulnscan.static_scanner import scan_path
@@ -120,6 +126,39 @@ def main():
             watch(cfg, interval=a.interval, once=a.once)
         except KeyboardInterrupt:
             print("\n[*] Kuzatuv to'xtatildi.")
+    elif a.cmd == "telegram-chatid":
+        import requests
+        try:
+            r = requests.get(f"https://api.telegram.org/bot{a.telegram_token}/getUpdates", timeout=15)
+            data = r.json()
+        except Exception as e:  # noqa: BLE001
+            print(f"[!] So'rov xatosi: {e}")
+            sys.exit(1)
+        if not data.get("ok"):
+            print(f"[!] Telegram xatosi: {data}")
+            sys.exit(1)
+        chats = {}
+        for upd in data.get("result", []):
+            msg = upd.get("message") or upd.get("channel_post") or {}
+            chat = msg.get("chat")
+            if chat:
+                chats[chat["id"]] = chat.get("title") or chat.get("username") or chat.get("first_name", "")
+        if not chats:
+            print("[!] Chat topilmadi. Avval Telegram'da botingizga biror xabar yozing "
+                  "(yoki guruhga qo'shib, guruhga xabar yuboring), so'ng qayta urinib ko'ring.")
+        else:
+            print("Topilgan chatlar (shulardan birini config'dagi telegram_chat_id ga qo'ying):")
+            for cid, name in chats.items():
+                print(f"  chat_id = {cid}   ({name})")
+    elif a.cmd == "notify-test":
+        from vulnscan.report import Finding, ScanResult
+        res = ScanResult("static", "notify-test")
+        res.findings.append(Finding("sqli", "test.py:1", "cursor.execute(\"SELECT ...\" + x)",
+                                    0.99, "selfcheck"))
+        res.finish()
+        print("[*] Sinov ogohlantirishi yuborilmoqda ...")
+        _notify(res, a)
+        print("[*] Yuqorida [OK] ko'rsangiz — Telegram'ingizni tekshiring.")
 
 
 if __name__ == "__main__":

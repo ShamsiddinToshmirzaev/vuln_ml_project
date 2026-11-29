@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block body %}
+<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
+  <h2 style="margin:0">Interaktiv Dashboard</h2>
+  <span class="muted" style="font-size:13px">barcha skanlar bo'yicha jamlanma</span>
+  <button id="refresh" style="margin:0 0 0 auto;padding:7px 12px">↻ Yangilash</button>
+  <button id="clear" style="margin:0;background:#3a2330">🗑 Tarixni tozalash</button>
+</div>
+
+<div class="cards" id="stats"></div>
+
+<div class="grid" style="grid-template-columns:1fr 1fr;gap:20px">
+  <div class="card">
+    <h2 style="font-size:15px">Xavf darajasi bo'yicha <span class="muted" style="font-size:11px">(bosib filtrlang)</span></h2>
+    <div id="sevchart"></div>
+  </div>
+  <div class="card">
+    <h2 style="font-size:15px">Zaiflik turi bo'yicha <span class="muted" style="font-size:11px">(bosib filtrlang)</span></h2>
+    <div id="typechart"></div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:20px">
+  <h2 style="font-size:15px">Skan tarixi (vaqt bo'yicha topilmalar)</h2>
+  <div id="trend"></div>
+</div>
+
+<div class="card" style="margin-top:20px">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <h2 style="font-size:15px;margin:0">Topilmalar</h2>
+    <span id="activefilter" class="muted" style="font-size:12px"></span>
+    <input id="search" type="text" placeholder="qidirish (joylashuv, CWE, nom)..." style="margin:0 0 0 auto;max-width:280px">
+    <button id="clearfilter" style="margin:0;padding:7px 12px;display:none">filtrni tozalash ✕</button>
+  </div>
+  <table style="margin-top:8px">
+    <thead><tr>
+      <th data-sort="severity">Xavf ▾</th><th data-sort="title">Zaiflik</th>
+      <th data-sort="location">Joylashuv</th><th data-sort="confidence">Ishonch ▾</th>
+      <th data-sort="model">Model</th><th>Vaqt</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div id="empty" class="muted" style="font-size:13px;margin-top:10px;display:none">Topilma yo'q. Avval Skanerlash sahifasida skan qiling.</div>
+</div>
+
+<script>
+const SEV = {Critical:"#ff5a5a", High:"#ff9f43", Medium:"#ffd43b", Low:"#51cf66"};
+const SEVORDER = {Critical:0, High:1, Medium:2, Low:3};
+let ALL = [], HISTORY = [], filter = {sev:null, type:null}, sort = {key:"severity", dir:1};
+
+async function load(){
+  HISTORY = await (await fetch("api/history")).json();
+  ALL = [];
+  HISTORY.forEach((h,i)=>h.findings.forEach(f=>ALL.push({...f, ts:h.ts, scan:i, scan_type:h.scan_type, target:h.target})));
+  render();
+}
+function filtered(){
+  let r = ALL.filter(f=>(!filter.sev||f.severity===filter.sev)&&(!filter.type||f.vuln_type===filter.type));
+  const q=(document.getElementById("search").value||"").toLowerCase();
+  if(q) r=r.filter(f=>(f.location+f.cwe+f.title+f.model).toLowerCase().includes(q));
+  r.sort((a,b)=>{let k=sort.key,x=a[k],y=b[k];
+    if(k==="severity"){x=SEVORDER[a.severity];y=SEVORDER[b.severity];}
+    return (x<y?-1:x>y?1:0)*sort.dir;});
+  return r;
+}
+function bar(label,val,max,color,on){
+  const w=max?Math.round(val/max*100):0;
+  return `<div class="brow" data-k="${label}" style="cursor:pointer;margin:5px 0;${on?'':'opacity:.55'}">
+    <div style="display:flex;justify-content:space-between;font-size:12px"><span>${label}</span><b>${val}</b></div>
+    <div class="bar" style="height:14px"><i style="width:${w}%;background:${color}"></i></div></div>`;
+}
+function render(){
+  const F=filtered();
+  // stats
+  const tot=ALL.length, scans=HISTORY.length;
+  const crit=ALL.filter(f=>f.severity==="Critical").length, high=ALL.filter(f=>f.severity==="High").length;
+  document.getElementById("stats").innerHTML=
+    `<div class="stat"><div class="n">${scans}</div><div class="l">skan</div></div>
+     <div class="stat"><div class="n">${tot}</div><div class="l">jami topilma</div></div>
+     <div class="stat"><div class="n" style="color:${SEV.Critical}">${crit}</div><div class="l">Critical</div></div>
+     <div class="stat"><div class="n" style="color:${SEV.High}">${high}</div><div class="l">High</div></div>`;
+  // severity chart
+  const sc={}; ALL.forEach(f=>sc[f.severity]=(sc[f.severity]||0)+1);
+  const smax=Math.max(1,...Object.values(sc));
+  document.getElementById("sevchart").innerHTML=Object.keys(SEV).filter(s=>sc[s])
+    .map(s=>bar(s,sc[s]||0,smax,SEV[s],!filter.sev||filter.sev===s)).join("")||"<span class='muted'>ma'lumot yo'q</span>";
+  document.querySelectorAll("#sevchart .brow").forEach(e=>e.onclick=()=>{filter.sev=filter.sev===e.dataset.k?null:e.dataset.k;render();});
+  // type chart
+  const tc={}; ALL.forEach(f=>tc[f.vuln_type]=(tc[f.vuln_type]||0)+1);
+  const tmax=Math.max(1,...Object.values(tc));
+  document.getElementById("typechart").innerHTML=Object.keys(tc)
+    .map(t=>bar(t,tc[t],tmax,"#4c8dff",!filter.type||filter.type===t)).join("")||"<span class='muted'>ma'lumot yo'q</span>";
+  document.querySelectorAll("#typechart .brow").forEach(e=>e.onclick=()=>{filter.type=filter.type===e.dataset.k?null:e.dataset.k;render();});
+  // trend (per scan total)
+  const tmaxv=Math.max(1,...HISTORY.map(h=>h.total));
+  document.getElementById("trend").innerHTML=HISTORY.length?
+    `<div style="display:flex;align-items:flex-end;gap:6px;height:90px;margin-top:8px">`+
+    HISTORY.map((h,i)=>`<div title="${h.scan_type} ${h.target}: ${h.total}" style="flex:1;min-width:8px;background:#4c8dff;height:${Math.round(h.total/tmaxv*80)+4}px;border-radius:3px 3px 0 0"></div>`).join("")+
+    `</div><div class="muted" style="font-size:11px;margin-top:4px">eng eski → eng yangi (${HISTORY.length} skan)</div>`
+    :"<span class='muted'>ma'lumot yo'q</span>";
+  // active filter label + table
+  const parts=[]; if(filter.sev)parts.push("xavf: "+filter.sev); if(filter.type)parts.push("tur: "+filter.type);
+  document.getElementById("activefilter").textContent=parts.length?("filtr → "+parts.join(", ")):"";
+  document.getElementById("clearfilter").style.display=(filter.sev||filter.type)?"inline-block":"none";
+  document.getElementById("empty").style.display=F.length?"none":"block";
+  document.getElementById("rows").innerHTML=F.map(f=>`<tr>
+    <td><span class="sev ${f.severity}">${f.severity}</span></td>
+    <td><b>${f.title}</b><div class="muted" style="font-size:11px">${f.cwe}</div></td>
+    <td class="mono">${f.location}</td>
+    <td><div class="bar" style="width:70px;display:inline-block;vertical-align:middle"><i style="width:${Math.round(f.confidence*100)}%"></i></div> ${(f.confidence*100).toFixed(0)}%</td>
+    <td class="muted" style="font-size:11px">${f.model}</td>
+    <td class="muted" style="font-size:11px">${(f.ts||"").replace("T"," ")}</td></tr>`).join("");
+}
+document.getElementById("search").oninput=render;
+document.getElementById("clearfilter").onclick=()=>{filter={sev:null,type:null};render();};
+document.getElementById("refresh").onclick=load;
+document.getElementById("clear").onclick=async()=>{if(confirm("Butun skan tarixi o'chirilsinmi?")){await fetch("api/history/clear",{method:"POST"});load();}};
+document.querySelectorAll("th[data-sort]").forEach(th=>th.onclick=()=>{
+  const k=th.dataset.sort; sort.dir=(sort.key===k)?-sort.dir:1; sort.key=k; render();});
+load();
+</script>
+{% endblock %}

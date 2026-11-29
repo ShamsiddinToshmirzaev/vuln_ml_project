@@ -148,6 +148,9 @@ python webapp/app.py                 # http://127.0.0.1:5000  (./run.sh web)
 - **Dinamik skan:** nishon URL va (ixtiyoriy) endpointlar JSON. Ruxsat katagi majburiy.
 - **Modellar metrikasi** sahifasi barcha jadvallarni ko'rsatadi.
 - Natijalarni HTML/JSON hisobot sifatida yuklab olish mumkin.
+- **Dashboard** sahifasi (interaktiv): barcha skanlar jamlanmasi — xavf darajasi va
+  zaiflik turi bo'yicha grafiklar (bosib **filtrlash**), skan tarixi trendi, qidiruv va
+  saralanadigan topilmalar jadvali. Har bir web-skan avtomatik tarixga qo'shiladi.
 
 ### Buyruq qatori (CLI)
 ```bash

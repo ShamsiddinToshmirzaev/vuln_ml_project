@@ -48,6 +48,46 @@ def _notify_from_form(result: dict):
         return []
     return n.send(result)
 
+HISTORY_FILE = os.path.join(ROOT, "reports", "scan_history.jsonl")
+
+
+def _save_history(result: dict):
+    """Har bir skan natijasining qisqa yozuvini tarixga qo'shadi (dashboard uchun)."""
+    try:
+        os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
+        rec = {
+            "ts": result.get("finished") or result.get("started"),
+            "scan_type": result.get("scan_type"),
+            "target": result.get("target"),
+            "summary": result.get("summary", {}),
+            "total": len(result.get("findings", [])),
+            "findings": [
+                {"vuln_type": f["vuln_type"], "title": f["title"], "severity": f["severity"],
+                 "cwe": f["cwe"], "location": f["location"], "confidence": f["confidence"],
+                 "model": f.get("model", "")}
+                for f in result.get("findings", [])
+            ],
+        }
+        with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def _load_history():
+    recs = []
+    if os.path.exists(HISTORY_FILE):
+        with open(HISTORY_FILE, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    try:
+                        recs.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        continue
+    return recs
+
+
 # Modellarni bir marta yuklab, keshlash
 _models = {}
 
@@ -104,6 +144,7 @@ def scan_static():
     res = scan_path(tmp, threshold=threshold, model=static_model())
     d = res.to_dict()
     _CACHE["last"] = d
+    _save_history(d)
     return render_template("result.html", result=d, notify=_notify_from_form(d))
 
 
@@ -134,6 +175,7 @@ def scan_dynamic():
         return render_template("result.html", error=f"Skan xatosi: {e}")
     d = res.to_dict()
     _CACHE["last"] = d
+    _save_history(d)
     return render_template("result.html", result=d, notify=_notify_from_form(d))
 
 
@@ -158,6 +200,26 @@ def metrics():
     bpath = os.path.join(ROOT, "reports", "benchmark_tools.json")
     bench = json.load(open(bpath, encoding="utf-8")) if os.path.exists(bpath) else None
     return render_template("metrics.html", m=data, bench=bench)
+
+
+@app.route("/dashboard")
+def dashboard():
+    return render_template("dashboard.html")
+
+
+@app.route("/api/history")
+def api_history():
+    return jsonify(_load_history())
+
+
+@app.route("/api/history/clear", methods=["POST"])
+def api_history_clear():
+    try:
+        if os.path.exists(HISTORY_FILE):
+            os.remove(HISTORY_FILE)
+    except OSError:
+        pass
+    return jsonify({"ok": True})
 
 
 @app.route("/api/scan/static", methods=["POST"])

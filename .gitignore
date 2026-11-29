@@ -23,3 +23,6 @@ vulnscan_ml/data/
 # Foydalanuvchining shaxsiy sozlamalari (token/webhook) va kuzatuv holati
 vulnscan.config.json
 .vulnscan_state.json
+
+# Dashboard skan tarixi (ishlash paytida to'planadi)
+vulnscan_ml/reports/scan_history.jsonl

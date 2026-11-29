@@ -86,7 +86,31 @@ def check_time(tgt, url, param, base_time, threshold=2.5):
     return False, ""
 
 
-def verify_sqli(tgt, url, param, do_time=True):
+def check_sqlmap(url, param, timeout=150):
+    """Tashqi vosita sqlmap bilan tasdiqlash (ixtiyoriy). sqlmap o'rnatilgan bo'lishi kerak."""
+    import shutil
+    import subprocess
+    from .dynamic_scanner import _set_param
+    if not shutil.which("sqlmap"):
+        return False, "sqlmap o'rnatilmagan"
+    target = _set_param(url, param, "1")
+    try:
+        out = subprocess.run(
+            ["sqlmap", "-u", target, "-p", param, "--batch", "--level=1", "--risk=1",
+             "--technique=BEU", "--timeout=8", "--retries=0", "-v0", "--flush-session"],
+            capture_output=True, text=True, timeout=timeout).stdout
+    except (subprocess.SubprocessError, OSError) as e:
+        return False, f"sqlmap xatosi: {e}"
+    if "is vulnerable" in out or f"Parameter: {param}" in out:
+        dbms = ""
+        for line in out.splitlines():
+            if "back-end DBMS" in line:
+                dbms = line.split(":")[-1].strip()
+        return True, f"sqlmap: '{param}' zaif" + (f", DBMS: {dbms}" if dbms else "")
+    return False, "sqlmap zaiflik topmadi"
+
+
+def verify_sqli(tgt, url, param, do_time=True, use_sqlmap=False):
     """Natija: {confirmed, techniques:[(nom, dalil)], count}."""
     from .dynamic_scanner import BENIGN
     base_body, _, base_time = _get(tgt, url, param, BENIGN)
@@ -105,6 +129,13 @@ def verify_sqli(tgt, url, param, do_time=True):
             ok, detail = check_time(tgt, url, param, base_time)
             if ok:
                 techniques.append(("time-based", detail))
+        except Exception:  # noqa: BLE001
+            pass
+    if use_sqlmap:
+        try:
+            ok, detail = check_sqlmap(url, param)
+            if ok:
+                techniques.append(("sqlmap (tashqi vosita)", detail))
         except Exception:  # noqa: BLE001
             pass
     return {"confirmed": len(techniques) > 0, "techniques": techniques, "count": len(techniques)}

@@ -115,6 +115,19 @@ Bu qatlam ikki tomonlama foyda beradi: (1) heuristik ML bashoratини aniq dali
 **ushlaydi** (qamrovни oshiradi). Xavfsiz (parametrlangan) ilovaда hech biri yonmaydi.
 O'chirish: `--no-verify`.
 
+Qo'shimcha: tashqi vosita **sqlmap** bilan ham tasdiqlash (sekinroq, sqlmap o'rnatilgan bo'lsin):
+```bash
+pip install sqlmap
+python cli.py dynamic http://127.0.0.1:5001 --authorize --sqlmap
+```
+
+### IDOR va Default Credentials tasdiqlash
+Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGAN" deyiladi:
+- **Default Credentials**: noto'g'ri login bilan solishtirib — muvaffaqiyat indikatori
+  (dashboard/logout), xato xabarining yo'qolishi, yangi sessiya/redirect, javob farqi.
+- **IDOR**: boshqa foydalanuvchi ID'si 200 qaytaradimi va mazmuni o'zinikidan hamda
+  "mavjud emas" javobidan farq qiladimi, ruxsat rad etilmaganmi (403/denied emas).
+
 ### Explainability — "nega belgilandi?"
 Har bir topilmага **eng ta'sirli belgilar** ilova qilinadi (`sabab` maydoni), shunда tahlilchи
 qarorни tekshira oladi:

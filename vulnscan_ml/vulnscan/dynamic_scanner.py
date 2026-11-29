@@ -71,7 +71,7 @@ def _had_new_cookie(resp):
 
 
 # --------------------------------------------------------------- SQLi
-def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold, verify=True):
+def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold, verify=True, use_sqlmap=False):
     try:
         base_r, base_t = tgt.get(_set_param(url, param, BENIGN))
         true_r, true_t = tgt.get(_set_param(url, param, SQLI_TRUE))
@@ -96,7 +96,7 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
     if verify:
         try:
             from .sqli_verify import verify_sqli
-            v = verify_sqli(tgt, url, param)
+            v = verify_sqli(tgt, url, param, use_sqlmap=use_sqlmap)
         except Exception as e:  # noqa: BLE001
             res.log.append(f"sqli tasdiqlash xatosi: {e}")
 
@@ -132,12 +132,13 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
 
 
 # --------------------------------------------------------------- Default credentials
-def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold):
+def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold, verify=True):
     try:
         base_r, base_t = tgt.post(login_url, {user_field: "zz_nouser_zz", pass_field: "zz_wrongpass_zz"})
     except requests.RequestException as e:
         res.log.append(f"login bazaviy so'rovi xato {login_url}: {e}")
         return
+    classes_l = list(classes)
     for u, p in DEFAULT_LOGINS:
         try:
             pr, pt = tgt.post(login_url, {user_field: u, pass_field: p})
@@ -149,18 +150,52 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
                "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": pt, "alt_body": "",
                "error_body": "", "redirect": pr.status_code in (301, 302, 303),
                "new_cookie": _had_new_cookie(pr) and not _had_new_cookie(base_r), "foreign_marker": False}
-        if _classify(obs, "default_credential", model, classes, res, threshold, f"{login_url} [{u}/***]",
-                     f"standart hisob '{u}' bilan kirish muvaffaqiyatli ko'rinadi"):
+        prob = model.predict_proba([obs])[0]
+        ml_flag = (int(prob.argmax()) == classes_l.index("default_credential")) and \
+                  prob[classes_l.index("default_credential")] >= threshold
+        v = {"confirmed": False, "techniques": [], "count": 0}
+        if verify:
+            try:
+                from .access_verify import verify_default_creds
+                v = verify_default_creds(tgt, login_url, user_field, pass_field, u, p)
+            except Exception as e:  # noqa: BLE001
+                res.log.append(f"default-cred tasdiqlash xatosi: {e}")
+        if v["confirmed"] or ml_flag:
+            _emit_access_finding(res, "default_credential", f"{login_url} [{u}/***]",
+                                 f"standart hisob '{u}' bilan kirish muvaffaqiyatli", prob, classes, ml_flag, v,
+                                 extra={"urinilgan hisob": f"{u}/***"})
             break   # topildi — qolgan kombinatsiyalarni sinamaymiz
 
 
+def _emit_access_finding(res, vtype, location, evidence, prob, classes, ml_flag, v, extra=None):
+    from . import TITLE_UZ
+    details = {"ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, prob)}}
+    if extra:
+        details.update(extra)
+    base_title = TITLE_UZ.get(vtype, vtype)
+    if v["confirmed"]:
+        names = ", ".join(n for n, _ in v["techniques"])
+        title = f"{base_title} — TASDIQLANGAN ({v['count']} tekshiruv)"
+        details["tasdiqlash"] = f"✅ Tasdiqlandi ({names})" + ("" if ml_flag else "  [ML belgilamagan — tasdiqlash topdi]")
+        details["tasdiqlash tafsiloti"] = [f"{n}: {d}" for n, d in v["techniques"]]
+        conf = 0.99
+    else:
+        title = f"{base_title} — ML shubhasi (tasdiqlanmagan)"
+        details["tasdiqlash"] = "⚠️ ML shubha qildi, lekin tekshiruvlar tasdiqlamadi"
+        conf = float(prob.max())
+    f = Finding(vtype, location, evidence, conf, "Model 2 (Dinamik) + tasdiqlash", details)
+    f.title = title
+    res.findings.append(f)
+
+
 # --------------------------------------------------------------- IDOR
-def check_idor(tgt: Target, url, param, own_id, other_ids, model, classes, res: ScanResult, threshold):
+def check_idor(tgt: Target, url, param, own_id, other_ids, model, classes, res: ScanResult, threshold, verify=True):
     try:
         own_r, own_t = tgt.get(_set_param(url, param, str(own_id)))
     except requests.RequestException as e:
         res.log.append(f"idor bazaviy so'rovi xato: {e}")
         return
+    classes_l = list(classes)
     for oid in other_ids:
         try:
             pr, pt = tgt.get(_set_param(url, param, str(oid)))
@@ -173,8 +208,19 @@ def check_idor(tgt: Target, url, param, own_id, other_ids, model, classes, res: 
                "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": pt,
                "alt_body": own_r.text, "error_body": "", "new_cookie": False,
                "redirect": pr.status_code in (301, 302, 303), "foreign_marker": foreign}
-        _classify(obs, "idor", model, classes, res, threshold, f"{url} [{param}={oid}]",
-                  f"boshqa foydalanuvchi obyekti ({param}={oid}) ruxsatsiz ochildi")
+        prob = model.predict_proba([obs])[0]
+        ml_flag = (int(prob.argmax()) == classes_l.index("idor")) and prob[classes_l.index("idor")] >= threshold
+        v = {"confirmed": False, "techniques": [], "count": 0}
+        if verify:
+            try:
+                from .access_verify import verify_idor
+                v = verify_idor(tgt, url, param, own_id, oid)
+            except Exception as e:  # noqa: BLE001
+                res.log.append(f"idor tasdiqlash xatosi: {e}")
+        if v["confirmed"] or ml_flag:
+            _emit_access_finding(res, "idor", f"{url} [{param}={oid}]",
+                                 f"boshqa foydalanuvchi obyekti ({param}={oid}) ruxsatsiz ochildi",
+                                 prob, classes, ml_flag, v)
 
 
 def _classify(obs, expected, model, classes, res, threshold, location, evidence):
@@ -196,7 +242,7 @@ def _classify(obs, expected, model, classes, res, threshold, location, evidence)
     return False
 
 
-def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None, verify=True) -> ScanResult:
+def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None, verify=True, use_sqlmap=False) -> ScanResult:
     """endpoints — tekshiriladigan nuqtalar ro'yxati, har biri lug'at:
         {"type":"sqli","path":"/search","param":"q"}
         {"type":"auth","path":"/login","user":"username","pass":"password"}
@@ -213,11 +259,11 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
         if progress:
             progress(f"tekshirilmoqda: {t} → {url}")
         if t == "sqli":
-            check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify)
+            check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify, use_sqlmap=use_sqlmap)
         elif t == "auth":
-            check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"), model, classes, res, threshold)
+            check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"), model, classes, res, threshold, verify=verify)
         elif t == "idor":
-            check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others", [2, 3, 4, 5]), model, classes, res, threshold)
+            check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others", [2, 3, 4, 5]), model, classes, res, threshold, verify=verify)
         if on_finding:
             for f in res.findings[seen:]:
                 on_finding(f)

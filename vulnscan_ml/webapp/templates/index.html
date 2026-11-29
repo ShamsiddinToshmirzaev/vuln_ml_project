@@ -179,9 +179,14 @@ function openModal(f){
   const probHtml=Object.keys(probs).length? "<div style='margin-top:8px'>"+Object.entries(probs).map(([k,v])=>
     `<div style="font-size:12px"><span class="muted">${esc(k)}</span>: ${v}</div>`).join("")+"</div>":"";
   document.getElementById("mTitle").innerHTML=`<span class="sev ${f.severity}">${f.severity}</span> ${esc(f.title)}`;
+  const conf=(f.details&&f.details["tasdiqlash"])||"";
+  const confDet=(f.details&&f.details["tasdiqlash tafsiloti"])||[];
+  const confHtml=conf?`<p style="background:#132b1a;border:1px solid #1f6b36;border-radius:8px;padding:8px 10px">
+     <b>Tasdiqlash:</b> ${esc(conf)}${confDet.length?("<br>"+confDet.map(d=>"• "+esc(d)).join("<br>")):""}</p>`:"";
   document.getElementById("mBody").innerHTML=
     `<div class="muted" style="font-size:12px">${esc(f.cwe)} · ${esc(f.model)}</div>
      <p><b>Joylashuv:</b> <span class="mono">${esc(f.location)}</span></p>
+     ${confHtml}
      <p><b>Dalil:</b><br><span class="mono" style="font-size:12px">${esc(f.evidence)}</span></p>
      <p><b>🔍 Nega belgilandi:</b><br><span class="mono" style="font-size:12px">${esc(reason)}</span></p>
      ${probHtml?("<b>Ehtimolliklar:</b>"+probHtml):""}

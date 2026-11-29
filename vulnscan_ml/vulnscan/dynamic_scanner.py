@@ -14,8 +14,11 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import requests
 
+from . import TITLE_UZ
 from .models import DynamicModel
 from .report import Finding, ScanResult
+
+TITLE_SQLI = TITLE_UZ["sqli"]
 
 # Nazorat qiymatlari — bular "to'g'ri/noto'g'ri" javob farqini o'lchash uchun,
 # hujum emas; skaner natijaviy javoblar tuzilmasini solishtiradi.
@@ -68,7 +71,7 @@ def _had_new_cookie(resp):
 
 
 # --------------------------------------------------------------- SQLi
-def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold):
+def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold, verify=True):
     try:
         base_r, base_t = tgt.get(_set_param(url, param, BENIGN))
         true_r, true_t = tgt.get(_set_param(url, param, SQLI_TRUE))
@@ -82,8 +85,50 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
            "probe_body": true_r.text, "probe_status": true_r.status_code, "probe_time": true_t,
            "alt_body": false_r.text, "error_body": quote_r.text,
            "new_cookie": False, "redirect": False, "foreign_marker": False}
-    _classify(obs, "sqli", model, classes, res, threshold, f"{url} [param={param}]",
-              f"'{SQLI_TRUE}' vs '{SQLI_FALSE}' javoblari farqi / SQL xato belgilari")
+    # 1) ML bashorati (Model 2)
+    pr = model.predict_proba([obs])[0]
+    classes_l = list(classes)
+    ml_prob = float(pr[classes_l.index("sqli")]) if "sqli" in classes_l else 0.0
+    ml_flag = (int(pr.argmax()) == classes_l.index("sqli")) and ml_prob >= threshold if "sqli" in classes_l else False
+
+    # 2) Mustaqil, deterministik texnikalar bilan tasdiqlash
+    v = {"confirmed": False, "techniques": [], "count": 0}
+    if verify:
+        try:
+            from .sqli_verify import verify_sqli
+            v = verify_sqli(tgt, url, param)
+        except Exception as e:  # noqa: BLE001
+            res.log.append(f"sqli tasdiqlash xatosi: {e}")
+
+    # 3) Yakuniy qaror: biror usul tasdiqlasa YOKI ML belgilasa — zaiflik bor
+    if not (v["confirmed"] or ml_flag):
+        return
+
+    details = {"ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)},
+               "ML ishonch (sqli)": round(ml_prob, 3)}
+    try:
+        from .explain import explain_dynamic, reason_text
+        _, top = explain_dynamic(model, obs)
+        details["sabab (eng ta'sirli belgilar)"] = reason_text(top)
+    except Exception:  # noqa: BLE001
+        pass
+
+    if v["confirmed"]:
+        names = ", ".join(n for n, _ in v["techniques"])
+        title = f"{TITLE_SQLI} — TASDIQLANGAN ({v['count']} usul)"
+        details["tasdiqlash"] = f"✅ Tasdiqlandi ({names})" + ("" if ml_flag else "  [ML belgilamagan — tasdiqlash topdi]")
+        details["tasdiqlash tafsiloti"] = [f"{n}: {d}" for n, d in v["techniques"]]
+        conf = 0.99
+    else:
+        title = f"{TITLE_SQLI} — ML shubhasi (tasdiqlanmagan)"
+        details["tasdiqlash"] = "⚠️ ML shubha qildi, lekin deterministik texnikalar tasdiqlamadi"
+        conf = ml_prob
+
+    finding = Finding("sqli", f"{url} [param={param}]",
+                      f"'{SQLI_TRUE}' vs '{SQLI_FALSE}' javoblari farqi / SQL xato belgilari",
+                      conf, "Model 2 (Dinamik) + ko'p-texnikali tasdiqlash", details)
+    finding.title = title
+    res.findings.append(finding)
 
 
 # --------------------------------------------------------------- Default credentials
@@ -151,7 +196,7 @@ def _classify(obs, expected, model, classes, res, threshold, location, evidence)
     return False
 
 
-def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None) -> ScanResult:
+def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None, verify=True) -> ScanResult:
     """endpoints — tekshiriladigan nuqtalar ro'yxati, har biri lug'at:
         {"type":"sqli","path":"/search","param":"q"}
         {"type":"auth","path":"/login","user":"username","pass":"password"}
@@ -168,7 +213,7 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
         if progress:
             progress(f"tekshirilmoqda: {t} → {url}")
         if t == "sqli":
-            check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold)
+            check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify)
         elif t == "auth":
             check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"), model, classes, res, threshold)
         elif t == "idor":

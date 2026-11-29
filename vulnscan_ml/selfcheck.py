@@ -92,6 +92,10 @@ def t_dynamic():
         has_reason = any(f.details.get("sabab (eng ta'sirli belgilar)", "—") not in ("—", "") for f in res.findings)
         check("Explainability (SHAP sabab) mavjud", has_reason,
               next((f.details.get("sabab (eng ta'sirli belgilar)") for f in res.findings if f.vuln_type == "idor"), ""))
+        sqli_conf = next((f for f in res.findings if f.vuln_type == "sqli"), None)
+        check("SQLi ko'p-texnikali tasdiqlash ishladi",
+              bool(sqli_conf) and "✅" in sqli_conf.details.get("tasdiqlash", ""),
+              sqli_conf.details.get("tasdiqlash", "") if sqli_conf else "sqli topilmadi")
     except Exception as e:  # noqa: BLE001
         check("Dinamik skan", False, str(e))
     finally:

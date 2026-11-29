@@ -101,6 +101,20 @@ Jonli ilovalarga qarshi:
 
 ---
 
+### SQLi ko'p-texnikali tasdiqlash (confirmation)
+Dinamik skanда ML model (Model 2) shubha qilgач, zaiflik **to'rtta mustaqil, deterministik
+texnika** bilan qayta tekshiriladi va kamida bittasi tasdiqlasa **"SQL Injection — TASDIQLANGAN"**
+deyiladi:
+- **error-based** — buzuq so'rov SQL xato matnini chiqaradimi (MySQL/PostgreSQL/Oracle/SQLite/MSSQL),
+- **boolean-based** — rost-shart va yolg'on-shart javoblari izchil farq qiladimi,
+- **union-based** — `UNION SELECT` orqali yuborilgan marker javobда aks etadimi (ustun sonini ham topadi),
+- **time-based** — shartli `SLEEP()`/`pg_sleep()`/`WAITFOR` javobni sekinlashtiradimi (ko'r/blind SQLi).
+
+Bu qatlam ikki tomonlama foyda beradi: (1) heuristik ML bashoratини aniq dalil bilan
+**tasdiqlaydi** (noto'g'ri ishoratни kamaytiradi), (2) ML o'tkazib yuborgan holatlarni ham
+**ushlaydi** (qamrovни oshiradi). Xavfsiz (parametrlangan) ilovaда hech biri yonmaydi.
+O'chirish: `--no-verify`.
+
 ### Explainability — "nega belgilandi?"
 Har bir topilmага **eng ta'sirli belgilar** ilova qilinadi (`sabab` maydoni), shunда tahlilchи
 qarorни tekshira oladi:

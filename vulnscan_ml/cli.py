@@ -75,6 +75,8 @@ def main():
     d.add_argument("--out", default="")
     d.add_argument("--authorize", action="store_true",
                    help="nishon tizimni skanerlashga ruxsatim borligini tasdiqlayman")
+    d.add_argument("--no-verify", action="store_true",
+                   help="SQLi ni ko'p-texnikali tasdiqlashni o'chirish (faqat ML)")
     _add_notify_args(d)
 
     w = sub.add_parser("watch", help="Avtomatik kuzatuv: config'dagi nishonlarni davriy skanerlab, yangi zaifliklar haqida xabar yuboradi")
@@ -109,7 +111,8 @@ def main():
                 {"type": "auth", "path": "/login", "user": "username", "pass": "password"},
                 {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]},
             ]
-        res = scan_target(a.url, endpoints, threshold=a.threshold, delay=a.delay, progress=lambda m: print("   ", m))
+        res = scan_target(a.url, endpoints, threshold=a.threshold, delay=a.delay,
+                          verify=not a.no_verify, progress=lambda m: print("   ", m))
         _print(res)
         _save(res, a.out)
         _notify(res, a)

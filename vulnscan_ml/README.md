@@ -125,6 +125,14 @@ python train_transformer.py --epochs 3   # CodeBERT'ni klassik ML bilan solishti
 > Bu skript internet (HuggingFace modeli) talab qiladi; cheklangan tarmoqli muhitда ishlamaydi —
 > internetли kompyuterда ishga tushiring. Dissertatsiyaning "klassik ML ↔ chuqur model" bobi uchun.
 
+### Hammasi ishlayotganini tekshirish
+Bitta buyruq bilan barcha imkoniyatlarни sinaydi (✓/✗ ko'rsatadi, internet talab qilmaydi):
+```bash
+python selfcheck.py
+```
+Tekshiradi: modellar yuklanishi, statik/dinamik skan (4 zaiflik), explainability, webhook
+ogohlantirish, watch dedup, benchmark. Oxirida `NATIJA: N/N tekshiruv o'tdi` chiqadi.
+
 ## 3. O'rnatish va ishga tushirish
 
 ```bash

@@ -1,0 +1,188 @@
+"""VulnScan-ML o'z-o'zini tekshiruvi — barcha imkoniyatlar ishlayotganini bitta buyruqda sinaydi.
+
+    python selfcheck.py
+
+Har bir tekshiruv uchun ✓ (PASS) yoki ✗ (FAIL) chiqaradi va oxirida umumiy xulosa beradi.
+Hech qanday tashqi internet talab qilmaydi (demo ilova va webhook lokal ishga tushiriladi).
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+
+PASS, FAIL = "\033[92m✓ PASS\033[0m", "\033[91m✗ FAIL\033[0m"
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(ok)
+    print(f"  {PASS if ok else FAIL}  {name}" + (f"  — {detail}" if detail else ""))
+    return ok
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+# ---------------------------------------------------------------- 1. Modellar
+def t_models():
+    print("\n[1] Modellar yuklanishi")
+    try:
+        from vulnscan.models import DynamicModel, StaticModel
+        sm, dm = StaticModel.load(), DynamicModel.load()
+        check("Model 1 (statik) yuklandi", "sqli" in sm.classes_ and "hardcoded_credential" in sm.classes_, str(sm.classes_))
+        check("Model 2 (dinamik) yuklandi", {"idor", "default_credential"} <= set(dm.classes_), str(dm.classes_))
+    except Exception as e:  # noqa: BLE001
+        check("Modellarni yuklash", False, str(e))
+
+
+# ---------------------------------------------------------------- 2. Statik skan + explainability
+def t_static():
+    print("\n[2] Statik skan (SQLi + Hardcoded) + explainability")
+    from vulnscan.static_scanner import scan_path
+    target = os.path.join(ROOT, "..", "vuln_test_app")
+    if not os.path.isdir(target):
+        target = os.path.join(ROOT, "demo_app")
+    res = scan_path(target)
+    types = {f.vuln_type for f in res.findings}
+    check("SQLi topildi", "sqli" in types)
+    check("Hardcoded Credentials topildi", "hardcoded_credential" in types)
+    has_reason = any(f.details.get("sabab (eng ta'sirli belgilar)", "—") not in ("—", "") for f in res.findings)
+    check("Explainability (sabab) mavjud", has_reason,
+          next((f.details.get("sabab (eng ta'sirli belgilar)") for f in res.findings if f.vuln_type == "sqli"), ""))
+
+
+# ---------------------------------------------------------------- 3. Dinamik skan + explainability
+def t_dynamic():
+    print("\n[3] Dinamik skan (SQLi + Default creds + IDOR) + explainability")
+    port = free_port()
+    env = dict(os.environ)
+    proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "demo_app", "vulnerable_app.py")],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+    try:
+        # demo ilova 5001-portда; tayyor bo'lguncha kutamiz
+        import requests
+        base = "http://127.0.0.1:5001"
+        for _ in range(30):
+            try:
+                requests.get(base, timeout=1)
+                break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        eps = [{"type": "sqli", "path": "/search", "param": "q"},
+               {"type": "auth", "path": "/login", "user": "username", "pass": "password"},
+               {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3]}]
+        res = scan_target(base, eps)
+        types = {f.vuln_type for f in res.findings}
+        check("SQLi topildi", "sqli" in types)
+        check("Default Credentials topildi", "default_credential" in types)
+        check("IDOR topildi", "idor" in types)
+        has_reason = any(f.details.get("sabab (eng ta'sirli belgilar)", "—") not in ("—", "") for f in res.findings)
+        check("Explainability (SHAP sabab) mavjud", has_reason,
+              next((f.details.get("sabab (eng ta'sirli belgilar)") for f in res.findings if f.vuln_type == "idor"), ""))
+    except Exception as e:  # noqa: BLE001
+        check("Dinamik skan", False, str(e))
+    finally:
+        proc.terminate()
+
+
+# ---------------------------------------------------------------- 4. Ogohlantirish (lokal webhook)
+def t_notify():
+    print("\n[4] Ogohlantirish (webhook) — lokal qabul qiluvchi")
+    port = free_port()
+    received = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            n = int(self.headers.get("Content-Length", 0))
+            received.append(self.rfile.read(n))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", port), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        from vulnscan.notifier import Notifier
+        n = Notifier(webhook_url=f"http://127.0.0.1:{port}/hook", min_severity="High")
+        dummy = {"scan_type": "static", "target": "selftest", "summary": {"sqli": 1},
+                 "findings": [{"vuln_type": "sqli", "title": "SQL Injection", "cwe": "CWE-89",
+                               "severity": "Critical", "location": "x.py:1", "confidence": 0.99}]}
+        out = n.send(dummy)
+        ok = bool(out) and out[0][1] and len(received) == 1
+        check("Webhook ogohlantirish yuborildi va qabul qilindi", ok, str(out))
+    except Exception as e:  # noqa: BLE001
+        check("Ogohlantirish", False, str(e))
+    finally:
+        srv.shutdown()
+
+
+# ---------------------------------------------------------------- 5. Watch (yangi-topilma dedup)
+def t_watch():
+    print("\n[5] Watch rejimi — yangi topilma dedup")
+    import tempfile
+    from vulnscan.watcher import run_once
+    state = os.path.join(tempfile.mkdtemp(), "state.json")
+    cfg = {"notify": {}, "watch": {"static_paths": [os.path.join(ROOT, "demo_app")], "state_file": state}}
+    try:
+        s1 = run_once(cfg, state_path=state, log=lambda *a: None)
+        new1 = sum(n for _, _, n, _ in s1)
+        s2 = run_once(cfg, state_path=state, log=lambda *a: None)
+        new2 = sum(n for _, _, n, _ in s2)
+        check("Birinchi skanда yangi topilmalar bor", new1 > 0, f"yangi={new1}")
+        check("Ikkinchi skanда yangi topilma yo'q (dedup)", new2 == 0, f"yangi={new2}")
+    except Exception as e:  # noqa: BLE001
+        check("Watch", False, str(e))
+
+
+# ---------------------------------------------------------------- 6. Benchmark (ixtiyoriy)
+def t_benchmark():
+    print("\n[6] Benchmark (Bandit) — ixtiyoriy")
+    try:
+        import bandit  # noqa: F401
+    except ImportError:
+        print("  (o'tkazib yuborildi: bandit o'rnatilmagan — `pip install bandit`)")
+        return
+    try:
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "benchmark_tools.py")],
+                             capture_output=True, text=True, timeout=300)
+        ok = "VulnScan-ML" in out.stdout and "Bandit" in out.stdout
+        check("Benchmark ishladi (ML ↔ Bandit)", ok)
+    except Exception as e:  # noqa: BLE001
+        check("Benchmark", False, str(e))
+
+
+def main():
+    print("=" * 60)
+    print("  VulnScan-ML — o'z-o'zini tekshirish")
+    print("=" * 60)
+    t_models()
+    t_static()
+    t_dynamic()
+    t_notify()
+    t_watch()
+    t_benchmark()
+    print("\n" + "=" * 60)
+    total, passed = len(results), sum(results)
+    print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")
+    print("=" * 60)
+    sys.exit(0 if passed == total else 1)
+
+
+if __name__ == "__main__":
+    main()

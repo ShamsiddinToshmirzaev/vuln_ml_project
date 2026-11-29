@@ -35,7 +35,7 @@ def iter_files(root):
                 yield os.path.join(dp, fn)
 
 
-def scan_path(root, threshold=0.6, model=None, progress=None) -> ScanResult:
+def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -> ScanResult:
     model = model or StaticModel.load()
     res = ScanResult("static", os.path.abspath(root))
     classes = model.classes_
@@ -56,10 +56,13 @@ def scan_path(root, threshold=0.6, model=None, progress=None) -> ScanResult:
                     reason = reason_text(top)
                 except Exception:  # noqa: BLE001
                     reason = "—"
-                res.findings.append(Finding(lab, f"{os.path.relpath(path, root) if os.path.isdir(root) else path}:{ln}",
-                                            ev[:300], pr[best], "Model 1 (Statik, LogReg)",
-                                            {"sabab (eng ta'sirli belgilar)": reason,
-                                             "ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)}}))
+                finding = Finding(lab, f"{os.path.relpath(path, root) if os.path.isdir(root) else path}:{ln}",
+                                  ev[:300], pr[best], "Model 1 (Statik, LogReg)",
+                                  {"sabab (eng ta'sirli belgilar)": reason,
+                                   "ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)}})
+                res.findings.append(finding)
+                if on_finding:
+                    on_finding(finding)
         batch.clear()
         meta.clear()
 

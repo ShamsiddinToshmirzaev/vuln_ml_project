@@ -22,7 +22,7 @@
 {% block body %}
 <div class="grid">
 
-  <form class="card" method="post" action="{{ url_for('scan_static') }}" enctype="multipart/form-data">
+  <form id="staticForm" class="card" method="post" action="{{ url_for('scan_static') }}" enctype="multipart/form-data" data-stream="{{ url_for('scan_static_stream') }}">
     <h2>① Statik skan — Model 1 (SAST-ML)</h2>
     <p class="hint">Manba kodni satrma-satr tahlil qiladi: <b>SQL Injection</b> va
       <b>Hardcoded Credentials</b>. Kod matnini yopishtiring yoki <code class="k">.zip</code> loyiha yuklang.</p>
@@ -38,7 +38,7 @@ password = "P@ssw0rd123"'></textarea>
     <button type="submit">Statik skanni ishga tushirish</button>
   </form>
 
-  <form class="card" method="post" action="{{ url_for('scan_dynamic') }}">
+  <form id="dynamicForm" class="card" method="post" action="{{ url_for('scan_dynamic') }}" data-stream="{{ url_for('scan_dynamic_stream') }}">
     <h2>② Dinamik skan — Model 2 (DAST-ML)</h2>
     <p class="hint">Ishlab turgan web-ilovaga zondlar yuboradi: <b>SQL Injection</b>,
       <b>Default Credentials</b>, <b>IDOR</b>. Javob anomaliyalarini model tasniflaydi.</p>
@@ -64,6 +64,28 @@ password = "P@ssw0rd123"'></textarea>
 
 </div>
 
+<!-- Jonli natija paneli -->
+<div id="live" class="card" style="margin-top:20px;display:none">
+  <div style="display:flex;align-items:center;gap:12px">
+    <h2 style="margin:0" id="liveTitle">Jonli skan</h2>
+    <span id="spinner" class="spin"></span>
+    <span class="muted" id="liveCount" style="font-size:13px"></span>
+    <a href="#" id="toFull" style="margin-left:auto;color:var(--accent);font-size:13px;display:none">to'liq hisobot →</a>
+  </div>
+  <div id="liveLog" class="mono" style="font-size:12px;color:var(--muted);margin:8px 0;min-height:18px"></div>
+  <div class="bar" style="height:6px"><i id="liveBar" style="width:0%;transition:width .3s"></i></div>
+  <div id="liveFindings" style="margin-top:14px"></div>
+</div>
+
+<!-- Tafsilot modali -->
+<div id="modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center">
+  <div class="card" style="max-width:640px;width:92%;max-height:84vh;overflow:auto">
+    <div style="display:flex;align-items:center"><h2 id="mTitle" style="margin:0">Tafsilot</h2>
+      <button id="mClose" style="margin-left:auto;background:#333">✕</button></div>
+    <div id="mBody" style="margin-top:10px"></div>
+  </div>
+</div>
+
 <div class="card" style="margin-top:20px">
   <h2>Qanday ishlaydi</h2>
   <p class="hint">Tizim ikki mustaqil mashinali o'qitish modelidan iborat:</p>
@@ -79,4 +101,107 @@ password = "P@ssw0rd123"'></textarea>
         <td>Random Forest</td></tr>
   </table>
 </div>
+
+<style>
+.spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;display:inline-block;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.fcard{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;cursor:pointer;animation:fade .4s ease}
+.fcard:hover{background:#1c2434}
+.fcard.Critical{border-left-color:var(--crit)}.fcard.High{border-left-color:var(--high)}
+.fcard.Medium{border-left-color:var(--med)}.fcard.Low{border-left-color:var(--low)}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+</style>
+<script>
+const SEVC={Critical:"#ff5a5a",High:"#ff9f43",Medium:"#ffd43b",Low:"#51cf66"};
+let LIVE=[];
+function esc(s){return (s==null?"":String(s)).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+function startStream(form){
+  const url=form.dataset.stream, fd=new FormData(form);
+  LIVE=[];
+  const live=document.getElementById("live");
+  live.style.display="block";
+  document.getElementById("liveTitle").textContent = form.id==="staticForm" ? "① Statik skan — jonli" : "② Dinamik skan — jonli";
+  document.getElementById("liveFindings").innerHTML="";
+  document.getElementById("liveLog").textContent="boshlanmoqda...";
+  document.getElementById("liveCount").textContent="";
+  document.getElementById("liveBar").style.width="8%";
+  document.getElementById("spinner").style.display="inline-block";
+  document.getElementById("toFull").style.display="none";
+  live.scrollIntoView({behavior:"smooth"});
+
+  fetch(url,{method:"POST",body:fd}).then(resp=>{
+    if(!resp.ok){resp.json().then(j=>fail(j.error||("HTTP "+resp.status))).catch(()=>fail("HTTP "+resp.status));return;}
+    const reader=resp.body.getReader(), dec=new TextDecoder(); let buf="", prog=8;
+    function pump(){return reader.read().then(({done,value})=>{
+      if(done){finish();return;}
+      buf+=dec.decode(value,{stream:true});
+      let nl; while((nl=buf.indexOf("\n"))>=0){
+        const line=buf.slice(0,nl).trim(); buf=buf.slice(nl+1);
+        if(!line)continue; let ev; try{ev=JSON.parse(line);}catch(e){continue;}
+        if(ev.type==="progress"){document.getElementById("liveLog").textContent=ev.msg;
+          prog=Math.min(90,prog+6); document.getElementById("liveBar").style.width=prog+"%";}
+        else if(ev.type==="finding"){addFinding(ev.finding);}
+        else if(ev.type==="done"){done_(ev.result);}
+        else if(ev.type==="error"){fail(ev.msg);}
+      }
+      return pump();
+    });}
+    return pump();
+  }).catch(e=>fail(e.message));
+
+  function finish(){document.getElementById("spinner").style.display="none";}
+  function fail(msg){document.getElementById("liveLog").innerHTML="<span style='color:#ff8080'>Xato: "+esc(msg)+"</span>";
+    document.getElementById("spinner").style.display="none";document.getElementById("liveBar").style.width="0%";}
+  function done_(result){
+    document.getElementById("liveBar").style.width="100%";
+    document.getElementById("spinner").style.display="none";
+    document.getElementById("liveLog").textContent="tugadi — "+ (result.scan_type) +" skan, " + result.findings.length + " topilma.";
+    const tf=document.getElementById("toFull"); tf.href="metrics"==""?"#":"#"; tf.style.display="none";
+  }
+}
+function addFinding(f){
+  LIVE.push(f);
+  document.getElementById("liveCount").textContent=LIVE.length+" topilma";
+  const d=document.createElement("div");
+  d.className="fcard "+f.severity;
+  d.innerHTML=`<div style="display:flex;gap:8px;align-items:center">
+    <span class="sev ${f.severity}">${f.severity}</span>
+    <b>${esc(f.title)}</b><span class="muted" style="font-size:11px">${esc(f.cwe)}</span>
+    <span class="muted" style="font-size:11px;margin-left:auto">${(f.confidence*100).toFixed(0)}%</span></div>
+    <div class="mono" style="font-size:12px;margin-top:4px">${esc(f.location)}</div>`;
+  d.onclick=()=>openModal(f);
+  document.getElementById("liveFindings").prepend(d);
+}
+function openModal(f){
+  const reason=(f.details&&f.details["sabab (eng ta'sirli belgilar)"])||"—";
+  const probs=(f.details&&f.details["ehtimolliklar"])||{};
+  const probHtml=Object.keys(probs).length? "<div style='margin-top:8px'>"+Object.entries(probs).map(([k,v])=>
+    `<div style="font-size:12px"><span class="muted">${esc(k)}</span>: ${v}</div>`).join("")+"</div>":"";
+  document.getElementById("mTitle").innerHTML=`<span class="sev ${f.severity}">${f.severity}</span> ${esc(f.title)}`;
+  document.getElementById("mBody").innerHTML=
+    `<div class="muted" style="font-size:12px">${esc(f.cwe)} · ${esc(f.model)}</div>
+     <p><b>Joylashuv:</b> <span class="mono">${esc(f.location)}</span></p>
+     <p><b>Dalil:</b><br><span class="mono" style="font-size:12px">${esc(f.evidence)}</span></p>
+     <p><b>🔍 Nega belgilandi:</b><br><span class="mono" style="font-size:12px">${esc(reason)}</span></p>
+     ${probHtml?("<b>Ehtimolliklar:</b>"+probHtml):""}
+     <p style="margin-top:10px"><b>💡 Tavsiya:</b><br>${esc(f.recommendation)}</p>`;
+  document.getElementById("modal").style.display="flex";
+}
+document.getElementById("mClose").onclick=()=>document.getElementById("modal").style.display="none";
+document.getElementById("modal").onclick=e=>{if(e.target.id==="modal")e.target.style.display="none";};
+
+// Statik: fayl tanlanmagan bo'lsa jonli oqim; aks holda oddiy yuborish.
+document.getElementById("staticForm").addEventListener("submit",function(e){
+  const file=this.querySelector("input[type=file]");
+  const hasFile=file&&file.files&&file.files.length;
+  const hasCode=(this.querySelector("[name=code]").value||"").trim();
+  if(!hasFile&&hasCode){e.preventDefault();startStream(this);}
+});
+// Dinamik: doim jonli oqim.
+document.getElementById("dynamicForm").addEventListener("submit",function(e){
+  if(!this.querySelector("[name=authorize]").checked) return; // brauzer 'required' ni ko'rsatsin
+  e.preventDefault();startStream(this);
+});
+</script>
 {% endblock %}

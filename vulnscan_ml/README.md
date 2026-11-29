@@ -151,6 +151,10 @@ python webapp/app.py                 # http://127.0.0.1:5000  (./run.sh web)
 - **Dashboard** sahifasi (interaktiv): barcha skanlar jamlanmasi — xavf darajasi va
   zaiflik turi bo'yicha grafiklar (bosib **filtrlash**), skan tarixi trendi, qidiruv va
   saralanadigan topilmalar jadvali. Har bir web-skan avtomatik tarixga qo'shiladi.
+- **Jonli (real vaqt) skan**: statik (kod matni) va dinamik skan natijalari oqimда —
+  progress bar va topilmalar **topilishi bilan** paydo bo'ladi (NDJSON streaming), kutib
+  o'tirmasdan. Har bir topilmага **bosib** to'liq tafsilot (sabab, ehtimolliklar, tavsiya)
+  modal oynada ochiladi.
 
 ### Buyruq qatori (CLI)
 ```bash

@@ -151,7 +151,7 @@ def _classify(obs, expected, model, classes, res, threshold, location, evidence)
     return False
 
 
-def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None) -> ScanResult:
+def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None) -> ScanResult:
     """endpoints — tekshiriladigan nuqtalar ro'yxati, har biri lug'at:
         {"type":"sqli","path":"/search","param":"q"}
         {"type":"auth","path":"/login","user":"username","pass":"password"}
@@ -161,6 +161,7 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
     classes = model.classes_
     tgt = Target(base_url, delay=delay)
     res = ScanResult("dynamic", base_url)
+    seen = 0
     for ep in endpoints:
         url = urljoin(tgt.base_url + "/", ep["path"].lstrip("/"))
         t = ep["type"]
@@ -172,6 +173,10 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
             check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"), model, classes, res, threshold)
         elif t == "idor":
             check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others", [2, 3, 4, 5]), model, classes, res, threshold)
+        if on_finding:
+            for f in res.findings[seen:]:
+                on_finding(f)
+        seen = len(res.findings)
     res.stats = {"endpointlar": len(endpoints), "chegara": threshold}
     res.finish()
     return res

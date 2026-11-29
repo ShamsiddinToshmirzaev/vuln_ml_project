@@ -11,8 +11,10 @@ Imkoniyatlar:
 import io
 import json
 import os
+import queue
 import sys
 import tempfile
+import threading
 import zipfile
 
 from flask import (Flask, Response, jsonify, redirect, render_template,
@@ -202,6 +204,81 @@ def metrics():
     return render_template("metrics.html", m=data, bench=bench)
 
 
+def _stream_scan(run):
+    """run(progress, on_finding) -> ScanResult. Jarayonni NDJSON qatorlari bilan oqimda yuboradi."""
+    q = queue.Queue()
+
+    def progress(msg):
+        q.put({"type": "progress", "msg": str(msg)})
+
+    def on_finding(f):
+        q.put({"type": "finding", "finding": {
+            "vuln_type": f.vuln_type, "title": f.title, "severity": f.severity, "cwe": f.cwe,
+            "location": f.location, "evidence": f.evidence, "confidence": f.confidence,
+            "model": f.model, "recommendation": f.recommendation, "details": f.details}})
+
+    def worker():
+        try:
+            res = run(progress, on_finding)
+            d = res.to_dict()
+            _save_history(d)
+            _CACHE["last"] = d
+            q.put({"type": "done", "result": d})
+        except Exception as e:  # noqa: BLE001
+            q.put({"type": "error", "msg": str(e)})
+        finally:
+            q.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def generate():
+        while True:
+            item = q.get()
+            if item is None:
+                break
+            yield json.dumps(item, ensure_ascii=False) + "\n"
+
+    return Response(generate(), mimetype="application/x-ndjson")
+
+
+@app.route("/scan/static/stream", methods=["POST"])
+def scan_static_stream():
+    code = request.form.get("code", "").strip()
+    threshold = float(request.form.get("threshold", 0.6))
+    tmp = tempfile.mkdtemp(prefix="vsml_s_")
+    if code:
+        with open(os.path.join(tmp, "snippet.py"), "w", encoding="utf-8") as f:
+            f.write(code)
+    else:
+        return jsonify({"error": "Kod matni bo'sh"}), 400
+    return _stream_scan(lambda progress, on_finding:
+                        scan_path(tmp, threshold=threshold, model=static_model(),
+                                  progress=progress, on_finding=on_finding))
+
+
+@app.route("/scan/dynamic/stream", methods=["POST"])
+def scan_dynamic_stream():
+    from vulnscan.dynamic_scanner import scan_target
+    if not request.form.get("authorize"):
+        return jsonify({"error": "Ruxsat tasdiqlanmagan"}), 400
+    url = request.form.get("url", "").strip()
+    if not url.startswith(("http://", "https://")):
+        return jsonify({"error": "Noto'g'ri URL"}), 400
+    threshold = float(request.form.get("threshold", 0.6))
+    raw = request.form.get("endpoints", "").strip()
+    try:
+        endpoints = json.loads(raw) if raw else [
+            {"type": "sqli", "path": "/search", "param": "q"},
+            {"type": "auth", "path": "/login", "user": "username", "pass": "password"},
+            {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]},
+        ]
+    except json.JSONDecodeError as e:
+        return jsonify({"error": f"Endpointlar JSON xato: {e}"}), 400
+    return _stream_scan(lambda progress, on_finding:
+                        scan_target(url, endpoints, threshold=threshold, model=dynamic_model(),
+                                    progress=progress, on_finding=on_finding))
+
+
 @app.route("/dashboard")
 def dashboard():
     return render_template("dashboard.html")
@@ -235,4 +312,4 @@ def api_static():
 
 
 if __name__ == "__main__":
-    app.run(port=5000, debug=False)
+    app.run(port=5000, debug=False, threaded=True)

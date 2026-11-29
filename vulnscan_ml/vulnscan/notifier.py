@@ -44,13 +44,26 @@ def format_text(result: dict, min_severity="High") -> str:
 
 class Notifier:
     def __init__(self, webhook_url=None, slack_url=None, telegram_token=None,
-                 telegram_chat_id=None, min_severity="High", timeout=10):
-        self.webhook_url = webhook_url or os.environ.get("VULNSCAN_WEBHOOK_URL")
-        self.slack_url = slack_url or os.environ.get("VULNSCAN_SLACK_WEBHOOK")
-        self.telegram_token = telegram_token or os.environ.get("VULNSCAN_TELEGRAM_TOKEN")
-        self.telegram_chat_id = telegram_chat_id or os.environ.get("VULNSCAN_TELEGRAM_CHAT_ID")
-        self.min_severity = min_severity or os.environ.get("VULNSCAN_NOTIFY_MIN", "High")
+                 telegram_chat_id=None, min_severity=None, timeout=10, config=None):
+        # Ustuvorlik: aniq argument → config fayl ('notify' bo'limi) → muhit o'zgaruvchisi
+        cfg = config or {}
+
+        def pick(arg, cfg_key, env_key, default=None):
+            return arg if arg is not None else cfg.get(cfg_key) or os.environ.get(env_key) or default
+
+        self.webhook_url = pick(webhook_url, "webhook", "VULNSCAN_WEBHOOK_URL")
+        self.slack_url = pick(slack_url, "slack", "VULNSCAN_SLACK_WEBHOOK")
+        self.telegram_token = pick(telegram_token, "telegram_token", "VULNSCAN_TELEGRAM_TOKEN")
+        self.telegram_chat_id = pick(telegram_chat_id, "telegram_chat_id", "VULNSCAN_TELEGRAM_CHAT_ID")
+        self.min_severity = pick(min_severity, "min_severity", "VULNSCAN_NOTIFY_MIN", "High")
         self.timeout = timeout
+
+    @classmethod
+    def from_config(cls, config=None, **overrides):
+        """config fayldан (va argumentlar bilan) Notifier yaratadi."""
+        from .config import load_config, notify_settings
+        cfg, _ = load_config(config) if isinstance(config, (str, type(None))) else (config, None)
+        return cls(config=notify_settings(cfg), **overrides)
 
     @property
     def configured(self) -> bool:

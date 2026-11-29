@@ -32,13 +32,17 @@ def _save(res, out):
 
 
 def _notify(res, args):
+    from vulnscan.config import load_config, notify_settings
     from vulnscan.notifier import Notifier
+    # Avtomatik: aniq bayroqlar bo'lmasa, config fayl/muhit o'zgaruvchisidan o'qiladi.
+    cfg, cfg_path = load_config(getattr(args, "config", None))
     n = Notifier(webhook_url=args.notify_webhook, slack_url=args.notify_slack,
                  telegram_token=args.telegram_token, telegram_chat_id=args.telegram_chat,
-                 min_severity=args.notify_min)
+                 min_severity=args.notify_min, config=notify_settings(cfg))
     if not n.configured:
         return
-    print(f"    ogohlantirish yuborilmoqda (≥ {n.min_severity}) ...")
+    src = f" (config: {cfg_path})" if cfg_path and not args.notify_webhook else ""
+    print(f"    ogohlantirish yuborilmoqda (≥ {n.min_severity}){src} ...")
     for channel, ok, info in n.send(res.to_dict()):
         print(f"      [{'OK' if ok else 'XATO'}] {channel}: {info}")
 
@@ -48,8 +52,9 @@ def _add_notify_args(p):
     p.add_argument("--notify-slack", help="Slack Incoming Webhook URL")
     p.add_argument("--telegram-token", help="Telegram bot tokeni")
     p.add_argument("--telegram-chat", help="Telegram chat/kanal ID")
-    p.add_argument("--notify-min", default="High", choices=["Critical", "High", "Medium", "Low"],
-                   help="ogohlantirish uchun minimal xavf darajasi (default: High)")
+    p.add_argument("--notify-min", default=None, choices=["Critical", "High", "Medium", "Low"],
+                   help="ogohlantirish uchun minimal xavf darajasi (default: High yoki config)")
+    p.add_argument("--config", default=None, help="sozlamalar fayli (vulnscan.config.json)")
 
 
 def main():
@@ -71,6 +76,11 @@ def main():
     d.add_argument("--authorize", action="store_true",
                    help="nishon tizimni skanerlashga ruxsatim borligini tasdiqlayman")
     _add_notify_args(d)
+
+    w = sub.add_parser("watch", help="Avtomatik kuzatuv: config'dagi nishonlarni davriy skanerlab, yangi zaifliklar haqida xabar yuboradi")
+    w.add_argument("--config", default=None, help="sozlamalar fayli (vulnscan.config.json)")
+    w.add_argument("--interval", type=int, default=None, help="skanlar orasidagi oraliq (soniya)")
+    w.add_argument("--once", action="store_true", help="bir marta skanerlab chiqish (cron/scheduled task uchun)")
 
     a = ap.parse_args()
     if a.cmd == "static":
@@ -97,6 +107,19 @@ def main():
         _print(res)
         _save(res, a.out)
         _notify(res, a)
+    elif a.cmd == "watch":
+        from vulnscan.config import load_config
+        from vulnscan.watcher import watch
+        cfg, cfg_path = load_config(a.config)
+        if not cfg:
+            print("[!] Sozlamalar fayli topilmadi. vulnscan.config.json yarating "
+                  "(namuna: vulnscan.config.example.json).")
+            sys.exit(2)
+        print(f"[*] Config: {cfg_path}")
+        try:
+            watch(cfg, interval=a.interval, once=a.once)
+        except KeyboardInterrupt:
+            print("\n[*] Kuzatuv to'xtatildi.")
 
 
 if __name__ == "__main__":

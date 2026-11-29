@@ -19,3 +19,7 @@ vulnscan_ml/data/
 # IDE
 .idea/
 .vscode/
+
+# Foydalanuvchining shaxsiy sozlamalari (token/webhook) va kuzatuv holati
+vulnscan.config.json
+.vulnscan_state.json

@@ -1,0 +1,28 @@
+{
+  "notify": {
+    "webhook": "",
+    "slack": "",
+    "telegram_token": "",
+    "telegram_chat_id": "",
+    "min_severity": "High"
+  },
+  "watch": {
+    "interval_sec": 3600,
+    "threshold": 0.6,
+    "state_file": "",
+    "static_paths": [
+      "./demo_app"
+    ],
+    "dynamic": [
+      {
+        "url": "http://127.0.0.1:5001",
+        "authorized": true,
+        "endpoints": [
+          {"type": "sqli", "path": "/search", "param": "q"},
+          {"type": "auth", "path": "/login", "user": "username", "pass": "password"},
+          {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]}
+        ]
+      }
+    ]
+  }
+}

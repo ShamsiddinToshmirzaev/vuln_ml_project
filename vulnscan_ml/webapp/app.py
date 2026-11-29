@@ -33,12 +33,16 @@ _CACHE = {}   # oxirgi skan natijalari (yuklab olish uchun)
 
 def _notify_from_form(result: dict):
     """Forma maydonlaridan ogohlantirish yuboradi. Natija: [(kanal, ok, info)] yoki []."""
+    # Avtomatik: forma bo'sh bo'lsa, config fayl / muhit o'zgaruvchisidan olinadi.
+    from vulnscan.config import load_config, notify_settings
+    cfg, _ = load_config()
     n = Notifier(
         webhook_url=request.form.get("notify_webhook", "").strip() or None,
         slack_url=request.form.get("notify_slack", "").strip() or None,
         telegram_token=request.form.get("telegram_token", "").strip() or None,
         telegram_chat_id=request.form.get("telegram_chat", "").strip() or None,
-        min_severity=request.form.get("notify_min", "High"),
+        min_severity=request.form.get("notify_min", "").strip() or None,
+        config=notify_settings(cfg),
     )
     if not n.configured:
         return []

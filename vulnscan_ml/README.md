@@ -143,6 +143,34 @@ Muhit o'zgaruvchilari orqali ham sozlash mumkin: `VULNSCAN_WEBHOOK_URL`,
 bo'limida ham kiritiladi. Faqat `--notify-min` (default: `High`) darajasidan yuqori
 zaifliklar yuboriladi.
 
+### Avtomatik ogohlantirish (config fayl)
+Bir marta sozlang — keyin har bir skan bayroqsiz ham avtomatik xabar yuboradi.
+`vulnscan.config.example.json` ni `vulnscan.config.json` nomi bilan nusxalab, to'ldiring:
+```jsonc
+{
+  "notify": {
+    "telegram_token": "123456:ABC-...",
+    "telegram_chat_id": "-1001234567890",
+    "min_severity": "High"
+  }
+}
+```
+So'ng oddiygina `python cli.py static ./myproject` — ogohlantirish o'zi ketadi.
+(Qidirish tartibi: `--config` → `VULNSCAN_CONFIG` → `vulnscan.config.json` → `~/.vulnscan.json`.
+Bu fayl shaxsiy — `.gitignore`'da, GitHub'ga yuklanmaydi.)
+
+### Avtomatik kuzatuv (watch rejimi)
+Nishonlarni davriy skanerlab, **faqat yangi** zaifliklar topilsa xabar yuboradi
+(holat faylida saqlanadi — takror ogohlantirmaydi). Nishonlar config'ning `watch`
+bo'limida (`static_paths`, `dynamic`) ko'rsatiladi.
+```bash
+python cli.py watch                 # config'dagi interval bo'yicha doimiy kuzatuv
+python cli.py watch --interval 600  # har 10 daqiqada
+python cli.py watch --once          # bir marta (cron / rejalashtirilgan vazifa uchun)
+```
+`--once` ni tizim rejalashtiruvchisiga (Windows Task Scheduler, Linux `cron`) qo'shsangiz,
+ilova doimiy ishlab turmasa ham avtomatik tekshiruv bo'ladi.
+
 ### Namoyish (demo)
 ```bash
 python demo_app/vulnerable_app.py    # ataylab zaif ilova :5001

@@ -142,6 +142,7 @@ function startStream(form){
         if(ev.type==="progress"){document.getElementById("liveLog").textContent=ev.msg;
           prog=Math.min(90,prog+6); document.getElementById("liveBar").style.width=prog+"%";}
         else if(ev.type==="finding"){addFinding(ev.finding);}
+        else if(ev.type==="notify"){showNotify(ev.channels);}
         else if(ev.type==="done"){done_(ev.result);}
         else if(ev.type==="error"){fail(ev.msg);}
       }
@@ -159,6 +160,15 @@ function startStream(form){
     document.getElementById("liveLog").textContent="tugadi — "+ (result.scan_type) +" skan, " + result.findings.length + " topilma.";
     const tf=document.getElementById("toFull"); tf.href="metrics"==""?"#":"#"; tf.style.display="none";
   }
+}
+function showNotify(channels){
+  const ok=channels.filter(c=>c[1]).map(c=>c[0]);
+  const bad=channels.filter(c=>!c[1]);
+  let msg="";
+  if(ok.length) msg="🔔 Ogohlantirish yuborildi: "+ok.join(", ");
+  if(bad.length) msg+=(msg?" | ":"")+"xato: "+bad.map(c=>c[0]+" ("+c[2]+")").join(", ");
+  const el=document.getElementById("liveLog");
+  el.innerHTML+= (el.innerHTML?"<br>":"") + "<span style='color:#8fd19e'>"+esc(msg)+"</span>";
 }
 function addFinding(f){
   LIVE.push(f);

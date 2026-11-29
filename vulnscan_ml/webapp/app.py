@@ -33,12 +33,11 @@ app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
 _CACHE = {}   # oxirgi skan natijalari (yuklab olish uchun)
 
 
-def _notify_from_form(result: dict):
-    """Forma maydonlaridan ogohlantirish yuboradi. Natija: [(kanal, ok, info)] yoki []."""
-    # Avtomatik: forma bo'sh bo'lsa, config fayl / muhit o'zgaruvchisidan olinadi.
+def _build_notifier():
+    """Forma maydonlari + config fayl / muhit o'zgaruvchisidan Notifier quradi (request kontekstida)."""
     from vulnscan.config import load_config, notify_settings
     cfg, _ = load_config()
-    n = Notifier(
+    return Notifier(
         webhook_url=request.form.get("notify_webhook", "").strip() or None,
         slack_url=request.form.get("notify_slack", "").strip() or None,
         telegram_token=request.form.get("telegram_token", "").strip() or None,
@@ -46,6 +45,11 @@ def _notify_from_form(result: dict):
         min_severity=request.form.get("notify_min", "").strip() or None,
         config=notify_settings(cfg),
     )
+
+
+def _notify_from_form(result: dict):
+    """Forma maydonlaridan ogohlantirish yuboradi. Natija: [(kanal, ok, info)] yoki []."""
+    n = _build_notifier()
     if not n.configured:
         return []
     return n.send(result)
@@ -204,7 +208,7 @@ def metrics():
     return render_template("metrics.html", m=data, bench=bench)
 
 
-def _stream_scan(run):
+def _stream_scan(run, notifier=None):
     """run(progress, on_finding) -> ScanResult. Jarayonni NDJSON qatorlari bilan oqimda yuboradi."""
     q = queue.Queue()
 
@@ -224,6 +228,12 @@ def _stream_scan(run):
             _save_history(d)
             _CACHE["last"] = d
             q.put({"type": "done", "result": d})
+            if notifier is not None and notifier.configured:
+                try:
+                    out = notifier.send(d)
+                    q.put({"type": "notify", "channels": [[c, bool(ok), info] for c, ok, info in out]})
+                except Exception as e:  # noqa: BLE001
+                    q.put({"type": "notify", "channels": [["xato", False, str(e)]]})
         except Exception as e:  # noqa: BLE001
             q.put({"type": "error", "msg": str(e)})
         finally:
@@ -253,7 +263,8 @@ def scan_static_stream():
         return jsonify({"error": "Kod matni bo'sh"}), 400
     return _stream_scan(lambda progress, on_finding:
                         scan_path(tmp, threshold=threshold, model=static_model(),
-                                  progress=progress, on_finding=on_finding))
+                                  progress=progress, on_finding=on_finding),
+                        notifier=_build_notifier())
 
 
 @app.route("/scan/dynamic/stream", methods=["POST"])
@@ -276,7 +287,8 @@ def scan_dynamic_stream():
         return jsonify({"error": f"Endpointlar JSON xato: {e}"}), 400
     return _stream_scan(lambda progress, on_finding:
                         scan_target(url, endpoints, threshold=threshold, model=dynamic_model(),
-                                    progress=progress, on_finding=on_finding))
+                                    progress=progress, on_finding=on_finding),
+                        notifier=_build_notifier())
 
 
 @app.route("/dashboard")

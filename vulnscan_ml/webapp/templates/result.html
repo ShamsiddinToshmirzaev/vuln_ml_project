@@ -49,6 +49,8 @@
       <td class="muted" style="font-size:11px">{{ f.model }}</td>
     </tr>
     <tr><td></td><td colspan="6" class="muted" style="font-size:12px;padding-top:0">
+        {% set reason = f.details.get("sabab (eng ta'sirli belgilar)") %}
+        {% if reason and reason != "—" %}🔍 <b>Nega:</b> <span class="mono">{{ reason }}</span><br>{% endif %}
         💡 {{ f.recommendation }}</td></tr>
     {% endfor %}
   </table>

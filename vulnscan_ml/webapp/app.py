@@ -155,7 +155,9 @@ def download(fmt):
 def metrics():
     path = os.path.join(ROOT, "reports", "metrics.json")
     data = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else None
-    return render_template("metrics.html", m=data)
+    bpath = os.path.join(ROOT, "reports", "benchmark_tools.json")
+    bench = json.load(open(bpath, encoding="utf-8")) if os.path.exists(bpath) else None
+    return render_template("metrics.html", m=data, bench=bench)
 
 
 @app.route("/api/scan/static", methods=["POST"])

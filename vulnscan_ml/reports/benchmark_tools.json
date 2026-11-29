@@ -1,0 +1,58 @@
+{
+  "VulnScan-ML (Model 1)": {
+    "overall": {
+      "accuracy": 0.9726,
+      "precision_macro": 0.974,
+      "recall_macro": 0.9732,
+      "f1_macro": 0.9732
+    },
+    "per_class": {
+      "safe": {
+        "precision": 0.97,
+        "recall": 0.97,
+        "f1": 0.97,
+        "support": 33
+      },
+      "sqli": {
+        "precision": 0.952,
+        "recall": 1.0,
+        "f1": 0.976,
+        "support": 20
+      },
+      "hardcoded_credential": {
+        "precision": 1.0,
+        "recall": 0.95,
+        "f1": 0.974,
+        "support": 20
+      }
+    }
+  },
+  "Bandit": {
+    "overall": {
+      "accuracy": 0.6301,
+      "precision_macro": 0.85,
+      "recall_macro": 0.55,
+      "f1_macro": 0.5604
+    },
+    "per_class": {
+      "safe": {
+        "precision": 0.55,
+        "recall": 1.0,
+        "f1": 0.71,
+        "support": 33
+      },
+      "sqli": {
+        "precision": 1.0,
+        "recall": 0.4,
+        "f1": 0.571,
+        "support": 20
+      },
+      "hardcoded_credential": {
+        "precision": 1.0,
+        "recall": 0.25,
+        "f1": 0.4,
+        "support": 20
+      }
+    }
+  }
+}

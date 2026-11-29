@@ -49,5 +49,21 @@
       </table>
     </div>
   {% endfor %}
+
+  {% if bench %}
+    <div class="card" style="margin-top:18px">
+      <h2>An'anaviy SAST bilan taqqoslash (benchmark)</h2>
+      <div class="muted" style="font-size:13px">Bir xil mustaqil test to'plamida ML model ↔ Bandit (qoidaga asoslangan)</div>
+      <table>
+        <tr><th>Usul</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1-macro</th></tr>
+        {% for name, r in bench.items() %}
+          <tr><td{% if 'Bandit' in name %} class="muted"{% else %}><b{% endif %}>{{ name }}{% if 'Bandit' not in name %}</b>{% endif %}</td>
+            <td>{{ r.overall.accuracy }}</td><td>{{ r.overall.precision_macro }}</td>
+            <td>{{ r.overall.recall_macro }}</td>
+            <td><div class="bar"><i style="width:{{ (r.overall.f1_macro*100)|round }}%"></i></div>{{ r.overall.f1_macro }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  {% endif %}
 {% endif %}
 {% endblock %}

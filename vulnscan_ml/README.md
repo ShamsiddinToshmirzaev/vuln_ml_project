@@ -101,6 +101,30 @@ Jonli ilovalarga qarshi:
 
 ---
 
+### Explainability — "nega belgilandi?"
+Har bir topilmага **eng ta'sirli belgilar** ilova qilinadi (`sabab` maydoni), shunда tahlilchи
+qarorни tekshira oladi:
+- Statik (Logistic Regression) — hissa aniq: `contribution = coef × belgi_qiymati`.
+- Dinamik (Random Forest) — **SHAP** (TreeExplainer) orqали per-bashorat hissalar.
+
+Masalan, statik SQLi topilmasида `has_sql_kw`, `has_concat` eng yuqori; dinamik IDOR'да
+`foreign_marker` ustun chiqadi. CLI, web-UI va HTML hisobotда ko'rinadi.
+
+### An'anaviy vosita bilan taqqoslash (benchmark)
+```bash
+python benchmark_tools.py      # VulnScan-ML (ML) ↔ Bandit (qoidaga asoslangan SAST)
+```
+Bir xil mustaqil test to'plamида (73 satr) natija: **ML F1 ≈ 0.97 ↔ Bandit F1 ≈ 0.56**.
+Jadval `reports/benchmark_tools.md` va web-UI "Modellar metrikasi" sahifasida.
+
+### Transformer bilan taqqoslash (№3, ixtiyoriy)
+```bash
+pip install torch transformers
+python train_transformer.py --epochs 3   # CodeBERT'ni klassik ML bilan solishtirish
+```
+> Bu skript internet (HuggingFace modeli) talab qiladi; cheklangan tarmoqli muhitда ishlamaydi —
+> internetли kompyuterда ishga tushiring. Dissertatsiyaning "klassik ML ↔ chuqur model" bobi uchun.
+
 ## 3. O'rnatish va ishga tushirish
 
 ```bash

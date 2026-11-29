@@ -2,6 +2,7 @@
 import os
 import re
 
+from .explain import explain_static, reason_text
 from .features import STRING_RE
 from .models import StaticModel
 from .report import Finding, ScanResult
@@ -50,9 +51,15 @@ def scan_path(root, threshold=0.6, model=None, progress=None) -> ScanResult:
             lab = classes[best]
             if lab != "safe" and pr[best] >= threshold:
                 ev = mask_secret(raw) if lab == "hardcoded_credential" else raw
+                try:
+                    _, top = explain_static(model, raw)
+                    reason = reason_text(top)
+                except Exception:  # noqa: BLE001
+                    reason = "—"
                 res.findings.append(Finding(lab, f"{os.path.relpath(path, root) if os.path.isdir(root) else path}:{ln}",
                                             ev[:300], pr[best], "Model 1 (Statik, LogReg)",
-                                            {"ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)}}))
+                                            {"sabab (eng ta'sirli belgilar)": reason,
+                                             "ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)}}))
         batch.clear()
         meta.clear()
 

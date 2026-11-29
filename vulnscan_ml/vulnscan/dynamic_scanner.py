@@ -137,8 +137,15 @@ def _classify(obs, expected, model, classes, res, threshold, location, evidence)
     best = int(pr.argmax())
     lab = classes[best]
     if lab == expected and lab != "normal" and pr[best] >= threshold:
+        try:
+            from .explain import explain_dynamic, reason_text
+            _, top = explain_dynamic(model, obs)
+            reason = reason_text(top)
+        except Exception:  # noqa: BLE001
+            reason = "—"
         res.findings.append(Finding(lab, location, evidence, pr[best], "Model 2 (Dinamik, RandomForest)",
-                                    {"ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)},
+                                    {"sabab (eng ta'sirli belgilar)": reason,
+                                     "ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)},
                                      "probe_status": obs.get("probe_status"), "base_status": obs.get("base_status")}))
         return True
     return False

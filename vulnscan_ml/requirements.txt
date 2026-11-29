@@ -6,3 +6,8 @@ Flask>=2.3
 requests>=2.28
 matplotlib>=3.7
 beautifulsoup4>=4.12
+
+# Qo'shimcha imkoniyatlar uchun (ixtiyoriy):
+shap>=0.44            # explainability (dinamik model izohi); bo'lmasa taxminiy izohga o'tadi
+bandit>=1.7           # benchmark_tools.py — an'anaviy SAST bilan taqqoslash
+# train_transformer.py (№3, ixtiyoriy) uchun alohida: pip install torch transformers

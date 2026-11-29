@@ -58,6 +58,8 @@ password = "P@ssw0rd123"'></textarea>
       berilgan tizimlarda qonuniy. Ruxsatsiz skanerlash jinoiy javobgarlikka olib kelishi mumkin.</div>
     <label class="check"><input type="checkbox" name="authorize" value="1" required>
       Nishon tizimni xavfsizlik tekshiruvidan o'tkazishga ruxsatim borligini tasdiqlayman.</label>
+    <label class="check"><input type="checkbox" name="use_sqlmap" value="1" checked>
+      SQLi ni tashqi vosita <b>sqlmap</b> bilan ham tasdiqlash (aniqroq, lekin sekinroq).</label>
     {{ notify_fields() }}
     <button type="submit">Dinamik skanni ishga tushirish</button>
   </form>

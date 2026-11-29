@@ -115,11 +115,14 @@ Bu qatlam ikki tomonlama foyda beradi: (1) heuristik ML bashoratини aniq dali
 **ushlaydi** (qamrovни oshiradi). Xavfsiz (parametrlangan) ilovaда hech biri yonmaydi.
 O'chirish: `--no-verify`.
 
-Qo'shimcha: tashqi vosita **sqlmap** bilan ham tasdiqlash (sekinroq, sqlmap o'rnatilgan bo'lsin):
+Qo'shimcha: tashqi vosita **sqlmap** bilan ham tasdiqlash — **default yoqilgan** (aniqroq,
+lekin sekinroq; sqlmap o'rnatilgan bo'lsin, aks holda jim o'tkazib yuboriladi):
 ```bash
 pip install sqlmap
-python cli.py dynamic http://127.0.0.1:5001 --authorize --sqlmap
+python cli.py dynamic http://127.0.0.1:5001 --authorize            # sqlmap bilan (default)
+python cli.py dynamic http://127.0.0.1:5001 --authorize --no-sqlmap # sqlmapsiz (tezroq)
 ```
+Web-UI'da dinamik forma ostidagi "sqlmap bilan ham tasdiqlash" katagi (default belgilangan).
 
 ### IDOR va Default Credentials tasdiqlash
 Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGAN" deyiladi:

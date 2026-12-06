@@ -773,6 +773,132 @@ if __name__ == "__main__":
             pass
 
 
+def t_universal_sqli():
+    """[19] Universal SQLi: REST API, path-based, header, JSON body."""
+    print("\n[19] Universal SQLi: REST API + path + header + JSON body")
+    import tempfile
+    # Flask app: REST API (/api/users?id=), path (/api/users/N),
+    # JSON body (POST /api/search), header (X-Forwarded-For) — hammasi SQLi zaif
+    app_src = r"""
+import sqlite3, json
+from flask import Flask, request, jsonify, g
+app = Flask(__name__)
+DB = ":memory:"
+def get_db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DB)
+        g.db.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, email TEXT)")
+        g.db.execute("INSERT OR IGNORE INTO users VALUES (1,'Ali','ali@test.com')")
+        g.db.execute("INSERT OR IGNORE INTO users VALUES (2,'Vali','vali@test.com')")
+        g.db.commit()
+    return g.db
+@app.teardown_appcontext
+def close_db(e=None):
+    db = g.pop("db", None)
+    if db: db.close()
+@app.route("/")
+def index():
+    return "<html><body><h1>Test REST API</h1></body></html>"
+# 1) Query param SQLi: /api/users?id=1
+@app.route("/api/users")
+def users_query():
+    uid = request.args.get("id", "1")
+    try:
+        rows = get_db().execute(f"SELECT * FROM users WHERE id={uid}").fetchall()
+        return jsonify([{"id":r[0],"name":r[1],"email":r[2]} for r in rows])
+    except Exception as e:
+        return f"SQL error: {e}", 500
+# 2) Path-based SQLi: /api/users/1
+@app.route("/api/users/<uid>")
+def users_path(uid):
+    try:
+        rows = get_db().execute(f"SELECT * FROM users WHERE id={uid}").fetchall()
+        return jsonify({"id":rows[0][0],"name":rows[0][1]} if rows else {})
+    except Exception as e:
+        return f"SQL error: {e}", 500
+# 3) JSON body SQLi: POST /api/search
+@app.route("/api/search", methods=["POST"])
+def search_json():
+    data = request.get_json(force=True, silent=True) or {}
+    q = data.get("query", data.get("q", ""))
+    try:
+        rows = get_db().execute(f"SELECT * FROM users WHERE name LIKE '%{q}%'").fetchall()
+        return jsonify([{"id":r[0],"name":r[1]} for r in rows])
+    except Exception as e:
+        return f"SQL error: {e}", 500
+# 4) Header SQLi: X-Forwarded-For → SELECT query'ga qo'shiladi
+@app.route("/api/data")
+def data_header():
+    xff = request.headers.get("X-Forwarded-For", "unknown")
+    try:
+        rows = get_db().execute(f"SELECT * FROM users WHERE name='{xff}'").fetchall()
+        return jsonify({"status": "ok", "count": len(rows)})
+    except Exception as e:
+        return f"SQL error: {e}", 500
+if __name__ == "__main__":
+    import sys; app.run(port=int(sys.argv[1]), debug=False)
+"""
+    port = free_port()
+    f = tempfile.NamedTemporaryFile(mode="w", suffix="_usqli.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name, str(port)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        import requests as req
+        base = f"http://127.0.0.1:{port}"
+        for _ in range(30):
+            try:
+                req.get(base, timeout=1); break
+            except req.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import (
+            Target, discover_rest_endpoints, discover_path_sqli,
+            discover_header_sqli, discover_json_body_sqli
+        )
+        tgt = Target(base, delay=0)
+
+        # 1) REST API endpoint discovery
+        rest_eps = discover_rest_endpoints(tgt)
+        rest_found = any(e["path"] == "/api/users" and e["param"] == "id" for e in rest_eps)
+        check("Universal SQLi: REST API endpoint aniqlandi", rest_found,
+              f"{len(rest_eps)} ta REST endpoint")
+
+        # 2) Path-based SQLi discovery
+        path_eps = discover_path_sqli(tgt)
+        path_found = any("/api/users/" in e["path"] for e in path_eps)
+        check("Universal SQLi: path-based endpoint aniqlandi", path_found,
+              f"{len(path_eps)} ta path endpoint")
+
+        # 3) Header injection discovery
+        header_eps = discover_header_sqli(tgt, url=base + "/api/data")
+        header_found = any(e["param"] == "X-Forwarded-For" for e in header_eps)
+        check("Universal SQLi: header injection aniqlandi", header_found,
+              f"{len(header_eps)} ta header" if header_eps else "topilmadi")
+
+        # 4) JSON body SQLi discovery
+        json_eps = discover_json_body_sqli(tgt)
+        json_found = any(e["path"] == "/api/search" for e in json_eps)
+        check("Universal SQLi: JSON body SQLi aniqlandi", json_found,
+              f"{len(json_eps)} ta JSON endpoint")
+
+        # 5) To'liq skan — barcha turdagi SQLi topilishi kerak
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        sqli_findings = [x for x in res.findings if x.vuln_type == "sqli"]
+        # Kamida 2 ta turli SQLi topilishi kerak (query + path/json/header)
+        check("Universal SQLi: to'liq skanda 2+ SQLi topildi", len(sqli_findings) >= 2,
+              f"{len(sqli_findings)} ta SQLi finding")
+
+    except Exception as e:  # noqa: BLE001
+        check("Universal SQLi", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -795,6 +921,7 @@ def main():
     t_redirect_to_login()
     t_queue_scanner()
     t_pii_exposure()
+    t_universal_sqli()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

@@ -21,6 +21,11 @@ Magistrlik dissertatsiyasi uchun ikki qism:
   turlariga (Python, YAML, .env, JS, HTML izohlari, .pem) joylashtirilган ataylab zaif
   loyiha. Batafsil: [`hardcoded_app/README.md`](hardcoded_app/README.md).
 
+- **`auth_sqli_app/`** — autentifikatsiya ORTIDAGI SQLi (CWE-89) ni sinash uchun ataylab zaif
+  ilova: SQLi faqat login ortidagi sahifalarda va ular bosh sahifaga bevosita bog'lanmagan,
+  skaner login qilib crawl bilan topadi. Default hisob `admin/admin`.
+  Batafsil: [`auth_sqli_app/README.md`](auth_sqli_app/README.md).
+
 ## Tez boshlash
 ```bash
 cd vulnscan_ml

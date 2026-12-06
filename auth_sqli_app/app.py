@@ -9,7 +9,7 @@ Maqsad: skanerning avtomatik 2 bosqichli autentifikatsiyali skanini namoyish qil
   - Default hisob: admin/admin  (skaner buni 1-bosqichda topib, 2-bosqichda qayta ishlatadi).
 
 OGOHLANTIRISH: o'quv maqsadida ataylab zaif. Faqat localhost'da ishlating.
-Ishga tushirish:  python demo_app/auth_sqli_app.py   (http://127.0.0.1:5010)
+Ishga tushirish:  python auth_sqli_app/app.py   (http://127.0.0.1:5010)
 """
 import os
 import sqlite3

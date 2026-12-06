@@ -1,0 +1,4 @@
+[
+  {"type": "sqli", "path": "/order", "param": "id", "where": "query", "method": "GET"},
+  {"type": "sqli", "path": "/invoices", "param": "q", "where": "body", "method": "POST"}
+]

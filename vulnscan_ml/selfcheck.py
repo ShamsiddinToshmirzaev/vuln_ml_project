@@ -202,7 +202,7 @@ def t_nosqli():
 
 def t_auth_sqli():
     print("\n[8] Avtomatik autentifikatsiyali SQLi (login ortida, crawl bilan)")
-    app_path = os.path.join(ROOT, "demo_app", "auth_sqli_app.py")
+    app_path = os.path.join(ROOT, "..", "auth_sqli_app", "app.py")
     if not os.path.exists(app_path):
         print("  (o'tkazib yuborildi: auth_sqli_app topilmadi)")
         return

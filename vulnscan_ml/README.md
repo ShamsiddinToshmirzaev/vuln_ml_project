@@ -347,17 +347,17 @@ ilova doimiy ishlab turmasa ham avtomatik tekshiruv bo'ladi.
 ```bash
 python demo_app/vulnerable_app.py    # ataylab zaif ilova :5001
 python demo_app/secure_app.py        # xavfsiz variant   :5002
-python demo_app/auth_sqli_app.py     # login ORTIDAGI SQLi (crawl bilan) :5010
 python benchmark.py                  # ikkalasiga qarshi baholash
 ```
 
-**Autentifikatsiyali SQLi namoyishi** (`demo_app/auth_sqli_app.py`): SQLi faqat login
+**Autentifikatsiyali SQLi namoyishi** (alohida papka: `auth_sqli_app/`): SQLi faqat login
 ortidagi sahifalarda va ular bosh sahifaga bevosita bog'lanmagan. Default hisob: `admin/admin`.
 To'liq avtomatik skan (hech narsa bermasdan): skaner 1-bosqichda `admin/admin` ni topadi,
 2-bosqichda o'zi login qilib `/dashboard → /orders → /order?id=` (GET) va `/invoices` (POST `q`)
 zaifliklarini **crawl orqali** topadi:
 ```bash
-python cli.py dynamic http://127.0.0.1:5010 --authorize
+python auth_sqli_app/app.py                               # app :5010
+python cli.py dynamic http://127.0.0.1:5010 --authorize   # vulnscan_ml ichida
 ```
 
 ---

@@ -108,6 +108,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:18px 0}
     <nav class="nav">
       {% set p = request.path %}
       <a href="{{ url_for('index') }}" class="{{ 'active' if p=='/' else '' }}"><span class="ic">🔍</span> Skanerlash</a>
+      <a href="{{ url_for('queue_page') }}" class="{{ 'active' if p=='/queue' else '' }}"><span class="ic">📋</span> Navbat</a>
       <a href="{{ url_for('dashboard') }}" class="{{ 'active' if p=='/dashboard' else '' }}"><span class="ic">📊</span> Dashboard</a>
       <a href="{{ url_for('metrics') }}" class="{{ 'active' if p=='/metrics' else '' }}"><span class="ic">📈</span> Modellar metrikasi</a>
       <a href="{{ url_for('admin') }}" class="{{ 'active' if p=='/admin' else '' }}"><span class="ic">⚙️</span> Admin</a>

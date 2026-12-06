@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block page_title %}Navbatli skan{% endblock %}
+{% block page_sub %}IP/domen ro'yxatini ketma-ket skanerlab, zaiflik topilganda xabar yuborish{% endblock %}
+{% block body %}
+<div class="grid">
+
+  <div class="card">
+    <h2>Nishonlar ro'yxati</h2>
+    <p class="hint">Har bir satrga bitta URL yoki IP yozing. <code class="k">http://</code> yoki <code class="k">https://</code> bo'lmasa avtomatik <code class="k">https://</code> qo'shiladi.</p>
+    <textarea id="qTargets" placeholder="https://example1.uz
+http://192.168.1.10:8080
+https://example2.uz
+site3.uz" style="min-height:180px;font-family:ui-monospace,Consolas,monospace;font-size:13px"></textarea>
+    <div class="row" style="margin-top:4px">
+      <div style="flex:0 0 auto;color:var(--muted);font-size:12px"><span id="qCount">0</span> ta nishon</div>
+    </div>
+
+    <div class="row" style="margin-top:16px">
+      <div><label>Ishonch chegarasi</label><input type="number" id="qThreshold" value="0.6" step="0.05" min="0" max="1"></div>
+      <div><label>Nishonlar orasidagi kutish (s)</label><input type="number" id="qTargetDelay" value="2" step="0.5" min="0"></div>
+    </div>
+
+    <div class="warn">
+      Dinamik skanerlash faqat <b>o'zingizga tegishli</b> yoki <b>yozma ruxsat</b>
+      berilgan tizimlarda qonuniy.
+    </div>
+    <label class="check"><input type="checkbox" id="qAuth" value="1">
+      Barcha nishonlarni tekshirishga ruxsatim borligini tasdiqlayman.</label>
+    <label class="check"><input type="checkbox" id="qSqlmap" value="1" checked>
+      SQLi ni sqlmap bilan tasdiqlash</label>
+    <label class="check"><input type="checkbox" id="qBrute" value="1">
+      Default-cred wordlist brute-force</label>
+
+    <button type="button" id="qStart" style="width:100%">
+      Navbatli skanni ishga tushirish
+    </button>
+  </div>
+
+  <div class="card">
+    <h2>Ogohlantirish sozlamalari</h2>
+    <p class="hint">Zaiflik topilganda darhol xabar ketadi. Admin sahifasida ham sozlash mumkin.</p>
+    <label>Telegram bot tokeni</label>
+    <input type="text" id="qTgToken" placeholder="123456:ABC-...">
+    <label>Telegram chat ID</label>
+    <input type="text" id="qTgChat" placeholder="-1001234567890">
+    <label>Slack Incoming Webhook</label>
+    <input type="url" id="qSlack" placeholder="https://hooks.slack.com/services/...">
+    <label>Umumiy webhook URL</label>
+    <input type="url" id="qWebhook" placeholder="https://example.com/hook">
+    <label>Minimal xavf darajasi</label>
+    <select id="qMinSev">
+      <option value="Critical">Critical</option>
+      <option value="High" selected>High</option>
+      <option value="Medium">Medium</option>
+      <option value="Low">Low</option>
+    </select>
+  </div>
+
+</div>
+
+<!-- Jonli natija -->
+<div id="qLive" class="card" style="margin-top:20px;display:none">
+  <div style="display:flex;align-items:center;gap:12px">
+    <h2 style="margin:0">Navbatli skan</h2>
+    <span id="qSpinner" class="spin"></span>
+    <span class="muted" id="qStatus" style="font-size:13px"></span>
+  </div>
+
+  <!-- Progress -->
+  <div style="margin:12px 0">
+    <div class="bar" style="height:8px"><i id="qBar" style="width:0%;transition:width .5s"></i></div>
+    <div id="qProgress" class="muted" style="font-size:12px;margin-top:4px"></div>
+  </div>
+
+  <!-- Log -->
+  <div id="qLog" class="mono" style="font-size:12px;color:var(--muted);max-height:200px;overflow-y:auto;margin:8px 0"></div>
+
+  <!-- Nishonlar jadvali -->
+  <div id="qResults" style="margin-top:14px"></div>
+
+  <!-- Yuklab olish -->
+  <div id="qDownload" style="margin-top:14px;display:none">
+    <button type="button" class="ghost" id="qDlJson" style="margin:0;margin-right:8px">JSON</button>
+    <button type="button" class="ghost" id="qDlHtml" style="margin:0">HTML hisobot</button>
+  </div>
+</div>
+
+<style>
+.spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;display:inline-block;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.tgt-card{border:1px solid var(--line);border-left:4px solid var(--faint);border-radius:8px;padding:12px 14px;margin:8px 0;animation:fade .4s ease}
+.tgt-card.scanning{border-left-color:var(--accent)}
+.tgt-card.ok{border-left-color:var(--ok)}
+.tgt-card.vuln{border-left-color:var(--crit)}
+.tgt-card.err{border-left-color:#999}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.finding-item{font-size:12px;margin:4px 0 4px 16px;padding:4px 8px;border-left:3px solid var(--line);border-radius:0 6px 6px 0}
+.finding-item.Critical{border-left-color:var(--crit)}
+.finding-item.High{border-left-color:var(--high)}
+.finding-item.Medium{border-left-color:var(--med)}
+</style>
+
+<script>
+function esc(s){return (s==null?"":String(s)).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+// Nishonlar soni
+const ta=document.getElementById("qTargets");
+function countTargets(){
+  const lines=ta.value.split("\n").filter(l=>l.trim()&&!l.trim().startsWith("#"));
+  document.getElementById("qCount").textContent=lines.length;
+}
+ta.addEventListener("input",countTargets);
+
+// Skanni boshlash
+document.getElementById("qStart").onclick=function(){
+  if(!document.getElementById("qAuth").checked){
+    alert("Barcha nishonlarni tekshirishga ruxsat tasdiqlang!");
+    return;
+  }
+  const lines=ta.value.split("\n").map(l=>l.trim()).filter(l=>l&&!l.startsWith("#"));
+  if(!lines.length){alert("Nishonlar ro'yxati bo'sh!");return;}
+
+  // Nishonlarga http(s) qo'shish
+  const targets=lines.map(l=>l.startsWith("http://")||l.startsWith("https://")?l:"https://"+l);
+
+  const body={
+    targets:targets,
+    threshold:parseFloat(document.getElementById("qThreshold").value)||0.6,
+    target_delay:parseFloat(document.getElementById("qTargetDelay").value)||2,
+    use_sqlmap:document.getElementById("qSqlmap").checked?"1":"0",
+    brute:document.getElementById("qBrute").checked?"1":"0",
+    telegram_token:document.getElementById("qTgToken").value.trim(),
+    telegram_chat:document.getElementById("qTgChat").value.trim(),
+    notify_slack:document.getElementById("qSlack").value.trim(),
+    notify_webhook:document.getElementById("qWebhook").value.trim(),
+    notify_min:document.getElementById("qMinSev").value,
+  };
+
+  // UI
+  const live=document.getElementById("qLive");
+  live.style.display="block";
+  document.getElementById("qResults").innerHTML="";
+  document.getElementById("qLog").innerHTML="";
+  document.getElementById("qBar").style.width="2%";
+  document.getElementById("qSpinner").style.display="inline-block";
+  document.getElementById("qStatus").textContent="boshlanmoqda...";
+  document.getElementById("qProgress").textContent="";
+  document.getElementById("qDownload").style.display="none";
+  document.getElementById("qStart").disabled=true;
+  live.scrollIntoView({behavior:"smooth"});
+
+  // Target cards (pending)
+  const results=document.getElementById("qResults");
+  targets.forEach((t,i)=>{
+    const d=document.createElement("div");
+    d.className="tgt-card";
+    d.id="tgt-"+i;
+    d.innerHTML=`<b>${esc(t)}</b> <span class="muted" style="font-size:12px">kutilmoqda...</span>`;
+    results.appendChild(d);
+  });
+
+  // Stream
+  fetch("/scan/queue/stream",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(body)
+  }).then(resp=>{
+    if(!resp.ok){resp.json().then(j=>fail(j.error||"HTTP "+resp.status)).catch(()=>fail("HTTP "+resp.status));return;}
+    const reader=resp.body.getReader(), dec=new TextDecoder();
+    let buf="";
+    function pump(){return reader.read().then(({done,value})=>{
+      if(done){finish();return;}
+      buf+=dec.decode(value,{stream:true});
+      let nl;
+      while((nl=buf.indexOf("\n"))>=0){
+        const line=buf.slice(0,nl).trim(); buf=buf.slice(nl+1);
+        if(!line)continue;
+        let ev; try{ev=JSON.parse(line);}catch(e){continue;}
+        handleEvent(ev);
+      }
+      return pump();
+    });}
+    return pump();
+  }).catch(e=>fail(e.message));
+
+  let lastResult=null;
+
+  function handleEvent(ev){
+    if(ev.type==="target_start"){
+      const card=document.getElementById("tgt-"+ev.index);
+      if(card){card.className="tgt-card scanning";
+        card.innerHTML=`<b>${esc(ev.target)}</b> <span style="color:var(--accent);font-size:12px">skanerlanmoqda...</span>`;}
+      document.getElementById("qStatus").textContent=`${ev.index+1}/${targets.length}: ${ev.target}`;
+      document.getElementById("qBar").style.width=((ev.index/targets.length)*100)+"%";
+    }
+    else if(ev.type==="progress"){
+      const log=document.getElementById("qLog");
+      log.innerHTML+=esc(ev.msg)+"<br>";
+      log.scrollTop=log.scrollHeight;
+    }
+    else if(ev.type==="finding"){
+      const card=document.getElementById("tgt-"+ev.target_index);
+      if(card){
+        const f=ev.finding;
+        const fd=document.createElement("div");
+        fd.className="finding-item "+f.severity;
+        fd.innerHTML=`<span class="sev ${f.severity}" style="font-size:10px">${f.severity}</span>
+          <b style="margin-left:6px">${esc(f.title)}</b>
+          <span class="mono muted" style="margin-left:6px">${esc(f.location)}</span>`;
+        card.appendChild(fd);
+      }
+    }
+    else if(ev.type==="target_done"){
+      const card=document.getElementById("tgt-"+ev.index);
+      if(card){
+        const cls=ev.error?"err":(ev.findings_count>0?"vuln":"ok");
+        card.className="tgt-card "+cls;
+        const hdr=card.querySelector("b").outerHTML;
+        if(ev.error){
+          card.querySelector("span").innerHTML=`<span style="color:#ff8080;font-size:12px">xato: ${esc(ev.error)}</span>`;
+        } else if(ev.findings_count>0){
+          card.querySelector("span").innerHTML=`<span style="color:var(--crit);font-size:12px;font-weight:600">${ev.findings_count} ta zaiflik</span>`;
+        } else {
+          card.querySelector("span").innerHTML=`<span style="color:var(--ok);font-size:12px">zaiflik topilmadi</span>`;
+        }
+      }
+      document.getElementById("qBar").style.width=(((ev.index+1)/targets.length)*100)+"%";
+      document.getElementById("qProgress").textContent=`${ev.index+1}/${targets.length} tugadi`;
+    }
+    else if(ev.type==="notify"){
+      const log=document.getElementById("qLog");
+      const ok=ev.channels.filter(c=>c[1]).map(c=>c[0]);
+      let msg="";
+      if(ok.length) msg="Ogohlantirish yuborildi: "+ok.join(", ");
+      log.innerHTML+=`<span style="color:#8fd19e">${esc(msg)}</span><br>`;
+      log.scrollTop=log.scrollHeight;
+    }
+    else if(ev.type==="done"){
+      lastResult=ev.result;
+      document.getElementById("qBar").style.width="100%";
+      document.getElementById("qSpinner").style.display="none";
+      document.getElementById("qStatus").textContent=
+        `Tayyor: ${ev.result.scanned} skanerlangan, ${ev.result.total_findings} zaiflik`;
+      document.getElementById("qDownload").style.display="block";
+      document.getElementById("qStart").disabled=false;
+    }
+    else if(ev.type==="error"){
+      fail(ev.msg);
+    }
+  }
+
+  function fail(msg){
+    document.getElementById("qSpinner").style.display="none";
+    document.getElementById("qStatus").innerHTML=`<span style="color:#ff8080">Xato: ${esc(msg)}</span>`;
+    document.getElementById("qStart").disabled=false;
+  }
+  function finish(){
+    document.getElementById("qSpinner").style.display="none";
+    document.getElementById("qStart").disabled=false;
+  }
+
+  // Yuklab olish
+  document.getElementById("qDlJson").onclick=function(){
+    if(!lastResult)return;
+    const blob=new Blob([JSON.stringify(lastResult,null,2)],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+    a.download="queue_report.json";a.click();
+  };
+  document.getElementById("qDlHtml").onclick=function(){
+    window.open("/queue/download/html","_blank");
+  };
+};
+</script>
+{% endblock %}

@@ -476,6 +476,146 @@ def api_history_clear():
     return jsonify({"ok": True})
 
 
+@app.route("/queue")
+def queue_page():
+    return render_template("queue.html")
+
+
+@app.route("/scan/queue/stream", methods=["POST"])
+def scan_queue_stream():
+    """Navbatli skanni NDJSON oqimi bilan ishga tushiradi."""
+    from vulnscan.dynamic_scanner import scan_target
+
+    body = request.get_json(force=True, silent=True) or {}
+    targets = body.get("targets", [])
+    if not targets:
+        return jsonify({"error": "Nishonlar ro'yxati bo'sh"}), 400
+
+    threshold = float(body.get("threshold", 0.6))
+    target_delay = float(body.get("target_delay", 2))
+    use_sqlmap = body.get("use_sqlmap") == "1"
+    brute = body.get("brute") == "1"
+
+    # Notifier
+    notifier = Notifier(
+        webhook_url=body.get("notify_webhook") or None,
+        slack_url=body.get("notify_slack") or None,
+        telegram_token=body.get("telegram_token") or None,
+        telegram_chat_id=body.get("telegram_chat") or None,
+        min_severity=body.get("notify_min") or "High",
+    )
+
+    q = queue.Queue()
+
+    def worker():
+        import time
+        from vulnscan.queue_scanner import QueueResult
+        result = QueueResult(total_targets=len(targets))
+        model = None
+        try:
+            model = dynamic_model()
+        except Exception:
+            pass
+
+        for idx, target_url in enumerate(targets):
+            q.put({"type": "target_start", "index": idx, "target": target_url})
+
+            try:
+                def progress(msg, _idx=idx):
+                    q.put({"type": "progress", "msg": str(msg), "target_index": _idx})
+
+                def on_finding(f, _idx=idx):
+                    q.put({"type": "finding", "target_index": _idx, "finding": {
+                        "vuln_type": f.vuln_type, "title": f.title, "severity": f.severity,
+                        "cwe": f.cwe, "location": f.location, "confidence": f.confidence}})
+
+                scan_res = scan_target(
+                    target_url, endpoints=None, threshold=threshold,
+                    model=model, use_sqlmap=use_sqlmap, brute=brute,
+                    auto_auth=True, progress=progress, on_finding=on_finding,
+                )
+
+                d = scan_res.to_dict()
+                _save_history(d)
+                result.scanned += 1
+                result.total_findings += len(scan_res.findings)
+                result.per_target.append(d)
+
+                q.put({"type": "target_done", "index": idx, "target": target_url,
+                       "findings_count": len(scan_res.findings), "error": None})
+
+                # Zaiflik topilganda darhol xabar
+                if scan_res.findings and notifier.configured:
+                    try:
+                        sent = notifier.send(d)
+                        q.put({"type": "notify",
+                               "channels": [[c, bool(ok), info] for c, ok, info in sent]})
+                    except Exception as e:
+                        q.put({"type": "notify", "channels": [["xato", False, str(e)]]})
+
+            except Exception as e:  # noqa: BLE001
+                result.failed += 1
+                q.put({"type": "target_done", "index": idx, "target": target_url,
+                       "findings_count": 0, "error": str(e)})
+
+            if idx < len(targets) - 1 and target_delay > 0:
+                import time
+                time.sleep(target_delay)
+
+        result.finish()
+        _CACHE["queue_result"] = result.to_dict()
+        q.put({"type": "done", "result": result.to_dict()})
+        q.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def generate():
+        while True:
+            item = q.get()
+            if item is None:
+                break
+            yield json.dumps(item, ensure_ascii=False) + "\n"
+
+    return Response(generate(), mimetype="application/x-ndjson")
+
+
+@app.route("/queue/download/html")
+def queue_download_html():
+    d = _CACHE.get("queue_result")
+    if not d:
+        return redirect(url_for("queue_page"))
+    # Simple HTML
+    from vulnscan.queue_scanner import QueueResult
+    parts = [
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>",
+        "<title>VulnScan-ML — Navbatli skan natijasi</title>",
+        "<style>body{font-family:sans-serif;margin:2em;background:#f5f5f5}",
+        ".card{background:#fff;border-radius:8px;padding:1.5em;margin:1em 0;box-shadow:0 1px 3px rgba(0,0,0,.1)}",
+        ".ok{border-left:4px solid #2f7d32}.bad{border-left:4px solid #b3261e}",
+        ".err{border-left:4px solid #999}h1{color:#333}</style></head>",
+        f"<body><h1>Navbatli skan natijasi</h1>",
+        f"<div class='card'><p>Jami: <b>{d.get('total_targets',0)}</b> | ",
+        f"Skanerlangan: <b>{d.get('scanned',0)}</b> | Xato: <b>{d.get('failed',0)}</b> | ",
+        f"Zaifliklar: <b>{d.get('total_findings',0)}</b></p></div>",
+    ]
+    for item in d.get("items", []):
+        cls = "err" if item.get("status") == "error" else ("bad" if item.get("findings_count", 0) > 0 else "ok")
+        parts.append(f"<div class='card {cls}'><h3>{item.get('target','')}</h3>")
+        if item.get("status") == "error":
+            parts.append(f"<p>Xato: {item.get('error','')}</p>")
+        elif item.get("findings_count", 0) == 0:
+            parts.append("<p>Zaiflik topilmadi</p>")
+        else:
+            parts.append(f"<p>{item['findings_count']} ta zaiflik:</p><ul>")
+            for v in item.get("vulns_found", []):
+                parts.append(f"<li>[{v.get('severity','')}] {v.get('title','')} — {v.get('location','')}</li>")
+            parts.append("</ul>")
+        parts.append("</div>")
+    parts.append("</body></html>")
+    return Response("\n".join(parts), mimetype="text/html",
+                    headers={"Content-Disposition": "attachment; filename=queue_report.html"})
+
+
 @app.route("/api/scan/static", methods=["POST"])
 def api_static():
     """Dasturiy interfeys (API): {"code": "...", "threshold": 0.6}."""

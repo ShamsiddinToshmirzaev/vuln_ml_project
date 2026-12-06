@@ -218,6 +218,13 @@ Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGA
     sinaydi. Muvaffaqiyat: token/JWT/`success:true`/role qaytishi, status farqi (200 va 401),
     yangi sessiya yoki xato xabarining yo'qolishi bilan tasdiqlanadi. Shu sabab SPA
     (React/Vue/Angular) saytlardagi `admin/admin123` kabi hisoblar ham aniqlanadi.
+  - **Universal, saytdan o'rganadigan aniqlash:** endpoint va maydon nomlarini taxmin qilmay,
+    bosh sahifa + JS bundle'lari o'qilib, login endpointi va maydon nomlari **saytning o'z
+    kodidan** topiladi (`harvest_login_hints`). Shu bois ro'yxatda bo'lmagan nostandart
+    yo'llar (masalan `/backend/v3/signin`) ham topiladi. JSON va form-encoded ikkala usul
+    sinaladi. **CSRF cookie→header** avtomatik qo'llanadi: `XSRF-TOKEN` cookie → `X-XSRF-TOKEN`,
+    `<meta name=csrf-token>` → `X-CSRF-TOKEN` (Angular/Laravel/axios uslubi). Shu tufayli
+    skaner deyarli har qanday domen/ilovaga moslashadi.
 - **IDOR / BOLA (kengaytirilgan):** bir nechta injeksiya nuqtasi — **query** (`?id=N`),
   **yo'l/path** (`/users/N`, `/api/orders/N`), body/JSON/header. Qo'shni ID'lar avtomatik
   hosil qilinadi (own±1, 1,2,3,...). Tasdiqlash usullari: begona-obyekt, rad-etilmagan,

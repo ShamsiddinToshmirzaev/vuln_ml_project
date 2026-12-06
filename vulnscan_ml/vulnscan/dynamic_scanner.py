@@ -50,19 +50,56 @@ class Target:
         self.s = requests.Session()
         self.s.headers.update(DEFAULT_HEADERS)
         self.landing = None  # login'dan keyingi qo'nish sahifasi (crawl urug'i)
+        self._meta_csrf = {}  # <meta name=csrf-token> dan olingan header(lar)
+
+    # Angular/Laravel/axios kabi SPA'lar CSRF tokenni XSRF-TOKEN cookie'sidan olib
+    # X-XSRF-TOKEN sarlavhasida yuboradi. Buni avtomatik takrorlaymiz (universal CSRF).
+    def _csrf_headers(self):
+        h = dict(self._meta_csrf)
+        try:
+            from urllib.parse import unquote
+            for c in self.s.cookies:
+                n = c.name.lower()
+                if n == "xsrf-token":
+                    h.setdefault("X-XSRF-TOKEN", unquote(c.value))
+                elif n in ("csrf-token", "csrftoken", "_csrf"):
+                    h.setdefault("X-CSRF-TOKEN", unquote(c.value))
+        except Exception:  # noqa: BLE001
+            pass
+        return h
+
+    def note_meta_csrf(self, html):
+        """HTML'dagi <meta name=csrf-token content=...> ni header sifatida saqlaydi."""
+        m = re.search(r"""<meta[^>]+name=["'](?:csrf-token|_token|csrf_token)["'][^>]+"""
+                      r"""content=["']([^"']+)["']""", html or "", re.I)
+        if m:
+            self._meta_csrf["X-CSRF-TOKEN"] = m.group(1)
+
+    def _mh(self, kw):
+        """Foydalanuvchi bergan headerlarga CSRF sarlavhalarini qo'shadi."""
+        merged = self._csrf_headers()
+        if kw.get("headers"):
+            merged.update(kw["headers"])
+        if merged:
+            kw["headers"] = merged
+        return kw
 
     def get(self, url, **kw):
         if self.delay:
             time.sleep(self.delay)
         t0 = time.time()
-        r = self.s.get(url, timeout=self.timeout, allow_redirects=False, **kw)
+        r = self.s.get(url, timeout=self.timeout, allow_redirects=False, **self._mh(kw))
+        try:
+            self.note_meta_csrf(r.text)
+        except Exception:  # noqa: BLE001
+            pass
         return r, time.time() - t0
 
     def post(self, url, data, **kw):
         if self.delay:
             time.sleep(self.delay)
         t0 = time.time()
-        r = self.s.post(url, data=data, timeout=self.timeout, allow_redirects=False, **kw)
+        r = self.s.post(url, data=data, timeout=self.timeout, allow_redirects=False, **self._mh(kw))
         return r, time.time() - t0
 
     def send(self, method, url, **kw):
@@ -70,7 +107,7 @@ class Target:
         if self.delay:
             time.sleep(self.delay)
         t0 = time.time()
-        r = self.s.request(method.upper(), url, timeout=self.timeout, allow_redirects=False, **kw)
+        r = self.s.request(method.upper(), url, timeout=self.timeout, allow_redirects=False, **self._mh(kw))
         return r, time.time() - t0
 
     def set_cookies(self, cookie_str):
@@ -515,60 +552,115 @@ JSON_LOGIN_PATHS = ["/api/login", "/api/auth/login", "/api/v1/login", "/api/v1/a
                     "/login", "/api/authenticate", "/api/v1/auth"]
 
 
-def discover_api_login(tgt, progress=None):
-    """SPA/REST ilovalarда JSON login API endpointini topadi (HTML forma bo'lmasa).
-       Topilган nisbiy yo'lni qaytaradi yoki None."""
-    from .access_verify import _json_login
-    for p in JSON_LOGIN_PATHS:
-        url = urljoin(tgt.base_url + "/", p.lstrip("/"))
+JS_SRC_RE = re.compile(r"""<script[^>]+src\s*=\s*["']([^"']+)["']""", re.I)
+INLINE_JS_RE = re.compile(r"<script[^>]*>(.*?)</script>", re.I | re.S)
+EP_HINT_RE = re.compile(r"""["'](/[A-Za-z0-9_./?=-]*(?:login|auth|signin|sign_in|authenticate|"""
+                        r"""session|token|account/login|users?/login)[A-Za-z0-9_./-]*)["']""", re.I)
+FIELD_HINT_RE = re.compile(r"""["'](username|user_?name|user|login|email|e_?mail|phone|tel|account|"""
+                           r"""uname|j_username|identifier|password|pass|passwd|parol|pwd|pword)["']""", re.I)
+PW_FIELD_RE = re.compile(r"(pass|pwd|pword|parol|passwd)", re.I)
+
+
+def harvest_login_hints(tgt, progress=None, max_js=8):
+    """Bosh sahifa + JS bundle'larни o'qib, HAQIQIY login endpoint va maydon nomlarini
+       saytning O'Z kodidan topadi (taxmin emas). (endpointlar, user_keys, pass_keys) qaytaradi."""
+    try:
+        r, _ = tgt.get(tgt.base_url + "/")
+        html = r.text or ""
+    except Exception:  # noqa: BLE001
+        return [], [], []
+    texts = [html] + INLINE_JS_RE.findall(html)
+    host = urlparse(tgt.base_url).netloc
+    for src in JS_SRC_RE.findall(html)[:max_js]:
+        u = urljoin(tgt.base_url + "/", src)
+        if urlparse(u).netloc and urlparse(u).netloc != host:
+            continue
         try:
-            r, _ = _json_login(tgt, url, "zz_probe_zz", "zz_probe_zz")
+            jr, _ = tgt.get(u)
+            texts.append((jr.text or "")[:500000])
         except Exception:  # noqa: BLE001
             continue
-        ct = r.headers.get("content-type", "").lower()
-        body0 = (r.text or "").lstrip()[:1]
-        # endpoint mavjud va JSON qayta ishlaydi (noto'g'ri login -> 400/401/403/422/200 json)
-        if r.status_code in (200, 201, 400, 401, 403, 422) and ("json" in ct or body0 in "{["):
-            if progress:
-                progress(f"JSON login API topildi: {p} (status {r.status_code})")
-            return p
+    blob = "\n".join(texts)
+    eps, seen = [], set()
+    for m in EP_HINT_RE.finditer(blob):
+        p = m.group(1).split("?")[0]
+        if 1 < len(p) < 120 and p.lower() not in seen:
+            seen.add(p.lower()); eps.append(p)
+    ufs, pfs = [], []
+    for m in FIELD_HINT_RE.finditer(blob):
+        f = m.group(1)
+        (pfs if PW_FIELD_RE.search(f) else ufs).append(f)
+    ufs = list(dict.fromkeys(ufs))[:6]
+    pfs = list(dict.fromkeys(pfs))[:6]
+    if progress and (eps or ufs or pfs):
+        progress(f"JS'dan topildi: {len(eps)} endpoint, user={ufs[:3]} pass={pfs[:3]}")
+    return eps[:12], ufs, pfs
+
+
+def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pass_keys=None):
+    """API login endpointini topadi (SPA/REST). Saytning JS'idan olingan yo'llar birinchi
+       sinaladi, so'ng umumiy ro'yxat. JSON va form-encoded ikkalasi tekshiriladi.
+       {path, enc, user_keys, pass_keys} yoki None qaytaradi."""
+    from .access_verify import _login_attempt
+    uks = list(dict.fromkeys((user_keys or []) + ["login", "username", "email", "user"]))
+    pks = list(dict.fromkeys((pass_keys or []) + ["password", "pass", "parol"]))
+    paths = list(dict.fromkeys((extra_paths or []) + JSON_LOGIN_PATHS))
+    for p in paths:
+        url = urljoin(tgt.base_url + "/", p.lstrip("/"))
+        for enc in ("json", "form"):
+            try:
+                r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz", uks, pks, enc)
+            except Exception:  # noqa: BLE001
+                continue
+            ct = r.headers.get("content-type", "").lower()
+            body0 = (r.text or "").lstrip()[:1]
+            is_json = "json" in ct or body0 in "{["
+            if r.status_code in (200, 201, 400, 401, 403, 422) and (is_json or enc == "form"):
+                # form+200+html login sahifasining o'zi bo'lishi mumkin — faqat ishonchli belgilar
+                if enc == "form" and not is_json and r.status_code not in (401, 403, 422, 302, 303):
+                    continue
+                if progress:
+                    progress(f"API login topildi: {p} [{enc}] (status {r.status_code})")
+                return {"path": p, "enc": enc, "user_keys": uks, "pass_keys": pks}
     return None
 
 
-def check_default_creds_api(tgt: Target, api_path, model, classes, res: ScanResult, threshold,
+def check_default_creds_api(tgt: Target, plan, model, classes, res: ScanResult, threshold,
                             extra_creds=None, credlist=None, userlist=None, passlist=None,
                             brute=False, max_attempts=500, progress=None):
-    """JSON API login'да (SPA) standart hisoblarni tekshiradi."""
-    from .access_verify import verify_default_creds_json, _json_login
+    """API login'да (JSON yoki form, SPA) standart hisoblarni tekshiradi. plan — discover_api_login natijasi."""
+    from .access_verify import verify_default_creds_json, _login_attempt
     from .wordlists import build_candidates
+    if isinstance(plan, str):
+        plan = {"path": plan, "enc": "json", "user_keys": ["login", "username", "email", "user"],
+                "pass_keys": ["password", "pass", "parol"]}
+    api_path, enc = plan["path"], plan.get("enc", "json")
+    uks, pks = plan["user_keys"], plan["pass_keys"]
     url = urljoin(tgt.base_url + "/", api_path.lstrip("/"))
     creds = build_candidates(extra_creds, credlist, userlist, passlist, brute, max_attempts)
-    res.log.append(f"JSON API default-cred: {len(creds)} nomzad sinaladi ({api_path})")
+    res.log.append(f"API default-cred [{enc}]: {len(creds)} nomzod sinaladi ({api_path})")
     classes_l = list(classes)
-    try:
-        base_r, _ = _json_login(tgt, url, "zz_nouser_zz", "zz_wrongpass_zz")
-    except requests.RequestException:
-        return
     tried = 0
     for u, p in creds:
         tried += 1
         if progress and tried % 25 == 0:
-            progress(f"JSON default-cred urinish {tried}/{len(creds)} ...")
+            progress(f"API default-cred urinish {tried}/{len(creds)} ...")
         try:
-            pr, _ = _json_login(tgt, url, u, p)
+            pr, _ = _login_attempt(tgt, url, u, p, uks, pks, enc)
         except requests.RequestException:
             continue
         if pr.status_code == 429 or LOCKOUT_RE.search(pr.text or ""):
-            res.log.append(f"JSON default-cred: urinishlarни cheklash aniqlandi ({tried}), to'xtatildi")
+            res.log.append(f"API default-cred: urinishlar cheklovi aniqlandi ({tried}), to'xtatildi")
             break
-        v = verify_default_creds_json(tgt, url, u, p)
+        v = verify_default_creds_json(tgt, url, u, p, uks, pks, enc)
         if v["confirmed"]:
             prob = [0.0] * len(classes_l)
             prob[classes_l.index("default_credential")] = 0.99
-            _emit_access_finding(res, "default_credential", f"{api_path} [JSON API: {u}/{p}]",
-                                 f"JSON API login — standart hisob '{u}'/'{p}' bilan kirish muvaffaqiyatli",
+            _emit_access_finding(res, "default_credential", f"{api_path} [API {enc}: {u}/{p}]",
+                                 f"API login ({enc}) — standart hisob '{u}'/'{p}' bilan kirish muvaffaqiyatli",
                                  prob, classes, False, v,
-                                 extra={"topilgan login": u, "topilgan parol": p, "turi": "JSON API (SPA)"})
+                                 extra={"topilgan login": u, "topilgan parol": p,
+                                        "turi": f"API login ({enc})", "maydonlar": f"{uks} / {pks}"})
             break
 
 
@@ -733,13 +825,18 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
         eps.append({"type": "auth", "path": login})
         if res is not None:
             res.log.append(f"login sahifasi avtomatik topildi: {login}")
-    # SPA/REST ilovalar uchun JSON login API ni ham qidiramiz (HTML forma bo'lmasa ham)
+    # SPA/REST ilovalar uchun API login — saytning JS'idan endpoint/maydonlarni topib,
+    # JSON va form ikkalasini sinaymiz (HTML forma bo'lmasa ham ishlaydi — universal)
     if include_login:
-        api_login = discover_api_login(tgt, progress)
+        hint_eps, hint_uf, hint_pf = harvest_login_hints(tgt, progress)
+        api_login = discover_api_login(tgt, progress, extra_paths=hint_eps,
+                                       user_keys=hint_uf, pass_keys=hint_pf)
         if api_login:
-            eps.append({"type": "auth", "path": api_login, "mode": "json"})
+            eps.append({"type": "auth", "mode": "json", "path": api_login["path"],
+                        "api_plan": api_login})
             if res is not None:
-                res.log.append(f"JSON login API avtomatik topildi: {api_login}")
+                res.log.append(f"API login avtomatik topildi: {api_login['path']} "
+                               f"[{api_login['enc']}], maydonlar user={api_login['user_keys'][:3]}")
     # formalar/havolalardan parametrlarni topish (shu crawl'da IDOR nomzodlari ham yig'iladi)
     idor_cands = []
     params = discover_params(tgt, progress, seeds=seeds, idor_out=idor_cands)
@@ -1029,7 +1126,7 @@ def _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_
             check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify, use_sqlmap=use_sqlmap, ep=ep)
         elif t == "auth":
             if ep.get("mode") == "json":
-                check_default_creds_api(tgt, ep["path"], model, classes, res, threshold,
+                check_default_creds_api(tgt, ep.get("api_plan", ep["path"]), model, classes, res, threshold,
                                         extra_creds=ep.get("creds"),
                                         credlist=ep.get("credlist", credlist), userlist=ep.get("userlist", userlist),
                                         passlist=ep.get("passlist", passlist),

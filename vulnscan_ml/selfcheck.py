@@ -360,6 +360,59 @@ def t_spa_json_creds():
             pass
 
 
+def t_universal_spa():
+    print("\n[12] Universal: JS'dan endpoint topish + XSRF cookie->header (nostandart SPA)")
+    import tempfile
+    app_src = (
+        "import secrets\n"
+        "from flask import Flask, request, jsonify, make_response\n"
+        "app=Flask(__name__)\n"
+        "@app.route('/')\n"
+        "def home():\n"
+        "    r=make_response('<!doctype html><title>Login</title><div id=root></div>'\n"
+        "                    '<script src=\"/assets/main.9f8e.js\"></script>')\n"
+        "    r.set_cookie('XSRF-TOKEN', secrets.token_hex(8)); return r\n"
+        "@app.route('/assets/main.9f8e.js')\n"
+        "def js():\n"
+        "    return ('const API=\"/backend/v3/signin\";axios.post(API,{username:u,password:p},'\n"
+        "            '{headers:{\"X-XSRF-TOKEN\":c}})'), 200, {'Content-Type':'application/javascript'}\n"
+        "@app.route('/backend/v3/signin', methods=['POST'])\n"
+        "def s():\n"
+        "    if request.headers.get('X-XSRF-TOKEN') is None: return jsonify({'error':'CSRF required'}),403\n"
+        "    d=request.get_json(silent=True) or {}\n"
+        "    if d.get('username')=='admin' and d.get('password')=='admin123':\n"
+        "        return jsonify({'success':True,'access_token':'eyJ.ADMIN.sig','role':'admin'})\n"
+        "    return jsonify({'success':False,'error':'Invalid credentials'}),401\n"
+        "app.run(port=5051)\n")
+    f = tempfile.NamedTemporaryFile("w", suffix="_uspaapp.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5051"
+        for _ in range(30):
+            try:
+                requests.get(base + "/", timeout=1); break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        dc = [x for x in res.findings if x.vuln_type == "default_credential" and x.confidence >= 0.95]
+        ok = any("admin123" in (x.details or {}).get("topilgan parol", "") for x in dc)
+        locs = ", ".join(x.location.split("[")[0].strip() for x in dc)
+        check("Nostandart endpoint (JS'dan) + XSRF header orqali TASDIQLANDI", ok and bool(dc),
+              f"{locs or 'topilmadi'}")
+    except Exception as e:  # noqa: BLE001
+        check("Universal SPA default-cred", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -375,6 +428,7 @@ def main():
     t_idor()
     t_csrf_creds()
     t_spa_json_creds()
+    t_universal_spa()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

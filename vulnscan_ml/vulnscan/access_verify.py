@@ -66,23 +66,32 @@ JSON_FAIL_RE = re.compile(
     r"|\"(success|ok|authenticated)\"\s*:\s*false)", re.I)
 
 
-def _json_login(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
-                pass_keys=("password", "pass", "parol")):
-    """JSON API login urinishi — bir nechta ehtimoliy maydon nomi bilan (SPA/REST uchun)."""
+def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
+                   pass_keys=("password", "pass", "parol"), enc="json"):
+    """Login urinishi — JSON yoki form-encoded, bir nechta ehtimoliy maydon nomi bilan."""
     body = {}
     for k in user_keys:
         body[k] = user
     for k in pass_keys:
         body[k] = pw
+    if enc == "form":
+        return tgt.send("POST", url, data=body)
     return tgt.send("POST", url, json=body)
 
 
-def verify_default_creds_json(tgt, url, user, pw):
-    """JSON API login'да standart hisob ishlaydimi — mustaqil tekshiradi."""
+# eski nom bilan moslik
+def _json_login(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
+                pass_keys=("password", "pass", "parol")):
+    return _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc="json")
+
+
+def verify_default_creds_json(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
+                              pass_keys=("password", "pass", "parol"), enc="json"):
+    """API login'да (JSON yoki form) standart hisob ishlaydimi — mustaqil tekshiradi."""
     techniques = []
     try:
-        bad, _ = _json_login(tgt, url, _rand(), _rand())
-        good, _ = _json_login(tgt, url, user, pw)
+        bad, _ = _login_attempt(tgt, url, _rand(), _rand(), user_keys, pass_keys, enc)
+        good, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc)
     except Exception:  # noqa: BLE001
         return {"confirmed": False, "techniques": [], "count": 0}
     gb, bb = good.text or "", bad.text or ""

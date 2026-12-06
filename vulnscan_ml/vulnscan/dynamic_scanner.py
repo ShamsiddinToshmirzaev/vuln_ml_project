@@ -395,8 +395,14 @@ def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40, se
         except Exception:  # noqa: BLE001
             continue
 
+    # logout/signout havolalarini kezmaymiz — aks holda sessiya tugab, login
+    # ortidagi sahifalar tekshiruvi buziladi (va keraksiz so'rov)
+    LOGOUT_RE = re.compile(r"(log\s*-?out|sign\s*-?out|chiqish|/logout|/signout)", re.I)
+
     def internal(href):
         if not href or href.startswith(("mailto:", "javascript:", "tel:", "#", "data:")):
+            return None
+        if LOGOUT_RE.search(href):
             return None
         if href.startswith(("http://", "https://")):
             if urlparse(href).netloc != base_host:
@@ -457,11 +463,13 @@ def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40, se
     return found
 
 
-def _auto_endpoints(tgt, res=None, progress=None, seeds=None):
+def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True, include_nosqli=True):
     """endpoints berilmagan bo'lsa — nishondan avtomatik tuzadi (login + parametrlarni topish).
-       seeds — qo'shimcha crawl urug'lari (login ortidagi qo'nish sahifasi)."""
+       seeds — qo'shimcha crawl urug'lari (login ortidagi qo'nish sahifasi).
+       include_login/include_nosqli — 2-bosqichda (sessiya bilan) qayta zondlashni o'tkazib
+       yuborish uchun (ular autentifikatsiyaga bog'liq emas, 1-bosqichda bajarilgan)."""
     eps = []
-    login = discover_login(tgt, progress)
+    login = discover_login(tgt, progress) if include_login else None
     if login:
         eps.append({"type": "auth", "path": login})
         if res is not None:
@@ -474,13 +482,13 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None):
             res.log.append(f"{len(params)} ta parametr avtomatik topildi: "
                            + ", ".join(f"{e['path']}[{e['param']},{e['where']}]" for e in params[:8]))
     # umumiy zaxira guess'lar
-    if not login:
+    if include_login and not login:
         eps.append({"type": "auth", "path": "/login"})
     if not params:
         eps.append({"type": "sqli", "path": "/search", "param": "q"})
     eps.append({"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]})
     # NoSQL injection — login/API endpointlarni avtomatik zondlash (JSON va qavs-notatsiya)
-    nq = _nosqli_candidates(tgt, login, res)
+    nq = _nosqli_candidates(tgt, login, res) if include_nosqli else []
     if nq:
         eps += nq
         if res is not None:
@@ -827,12 +835,29 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
         seeds = [tgt.landing] if tgt.landing else None
         if seeds and progress:
             progress(f"login'dan keyingi qo'nish sahifasidan crawl: {tgt.landing}")
-        auth_eps = _auto_endpoints(tgt, res, progress, seeds=seeds)
+        # 2-bosqichda login-sahifa va NoSQL qayta zondlash shart emas (auth'ga bog'liq emas,
+        # 1-bosqichda bajarilgan) — faqat sessiya bilan yangi (himoyalangan) parametrlarni qidiramiz
+        auth_eps = _auto_endpoints(tgt, res, progress, seeds=seeds,
+                                   include_login=False, include_nosqli=False)
+
+        def _sig(e):
+            return (e.get("type"), e.get("path"), e.get("param"), e.get("where"))
+
         if explicit_eps:
-            # aniq berilgan endpointlarni ham sessiya bilan qayta urinib ko'ramiz
-            seen_paths = {(e.get("path"), e.get("param"), e.get("where")) for e in auth_eps}
-            auth_eps = list(endpoints) + [e for e in auth_eps
-                                          if (e.get("path"), e.get("param"), e.get("where")) not in seen_paths]
+            # aniq berilgan endpointlar (foydalanuvchi so'ragan) + yangi ochilganlar
+            seen_paths = {_sig(e) for e in endpoints}
+            auth_eps = list(endpoints) + [e for e in auth_eps if _sig(e) not in seen_paths]
+        else:
+            # OPTIMALLASHTIRISH: ommaviy endpointlar 1-bosqichda allaqachon tekshirilgan
+            # (natija autentifikatsiyaga bog'liq emas) — faqat login ortida YANGI ochilganlarni
+            # qayta tekshiramiz. Bu takroriy og'ir tasdiqlashlarni (har biri ~o'nlab so'rov) tejaydi.
+            pass1_sigs = {_sig(e) for e in endpoints}
+            skipped = len(auth_eps)
+            auth_eps = [e for e in auth_eps if _sig(e) not in pass1_sigs]
+            skipped -= len(auth_eps)
+            if progress and skipped:
+                progress(f"2-bosqich: {skipped} ta ommaviy endpoint o'tkazib yuborildi "
+                         f"(1-bosqichda tekshirilgan) — {len(auth_eps)} ta yangi tekshiriladi")
         before = len(res.findings)
         seen = _run_endpoints(tgt, auth_eps, model, classes, res, threshold, progress, on_finding,
                               verify, use_sqlmap, brute, max_attempts, credlist, userlist, passlist, seen)

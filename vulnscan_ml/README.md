@@ -133,6 +133,10 @@ Tekshiruv: operator-injection (`$ne` vs `$eq` javob farqi, auth bypass) va error
   `2-bosqich (login ortida) topilmalar` ko'rsatiladi; login ortida topilganlar `bosqich`
   belgisi bilan ajratiladi. 2-bosqichni o'chirish: `--no-auto-auth`.
   Web-UI'da dinamik formaдagi "🔐 Autentifikatsiya" bo'limida (to'ldirish ixtiyoriy).
+- **Samaradorlik (optimallashtirish):** 2-bosqich faqat login ORTIDA yangi ochilgan
+  endpointlarни tekshiradi (ommaviylar 1-bosqichda tekshirilgan, natija auth'ga bog'liq emas);
+  login/NoSQL qayta zondlash o'tkazib yuboriladi; crawler `logout`/`signout` havolalarини
+  kezmaydi (sessiya saqlanadi). Natijada takroriy ish ~40% ga kamaydi (bir xil topilmalar bilan).
 - **DBMS fingerprint:** orqa baza turi (MySQL/PostgreSQL/SQLite/MSSQL/Oracle) xato matnidan aniqlanadi.
 - **WAF aniqlash:** payload bloklansa (403/406/429 yoki "mod_security/cloudflare/blocked") belgilanadi.
 - **PoC (takrorlash) curl:** har tasdiqlangan SQLi uchun tayyor `curl` buyrug'i hisobotда.

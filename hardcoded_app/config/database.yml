@@ -1,0 +1,14 @@
+# ATAYLAB zaif — konfiguratsiyada ochiq parollar (hardcoded)
+production:
+  adapter: postgresql
+  host: db.internal
+  username: app_admin
+  password: Pr0d_DB_P@ss_2024!
+  url: postgres://app_admin:Pr0d_DB_P@ss_2024!@db.internal:5432/app
+
+cache:
+  redis_url: redis://:r3d1sP@ssw0rd@cache.internal:6379/0
+
+mail:
+  user: noreply@app.local
+  password: Mail_S3nder_2024

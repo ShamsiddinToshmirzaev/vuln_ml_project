@@ -10,7 +10,8 @@ from .secrets_scan import scan_line
 
 EXTS = {".py", ".php", ".java", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".cs", ".go", ".rb", ".kt", ".scala",
         ".html", ".htm", ".vue", ".svelte", ".env", ".properties", ".yml", ".yaml", ".ini", ".cfg", ".conf",
-        ".toml", ".json", ".xml", ".sh", ".bash", ".ps1", ".sql", ".config", ".tf", ".txt"}
+        ".toml", ".json", ".xml", ".sh", ".bash", ".ps1", ".sql", ".config", ".tf", ".txt",
+        ".pem", ".key", ".dockerfile", ".tfvars"}
 SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", "dist", "build", "vendor", ".idea", "target"}
 COMMENT_RE = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
 MAX_FILE = 1_000_000

@@ -26,6 +26,9 @@ def _save(res, out):
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     if out.endswith(".html"):
         open(out, "w", encoding="utf-8").write(render_html(res.to_dict()))
+    elif out.endswith(".pdf"):
+        from vulnscan.report_pdf import render_pdf
+        open(out, "wb").write(render_pdf(res.to_dict()))
     else:
         open(out, "w", encoding="utf-8").write(res.to_json())
     print(f"    hisobot saqlandi: {out}")

@@ -183,8 +183,10 @@ function startStream(form){
   function done_(result){
     document.getElementById("liveBar").style.width="100%";
     document.getElementById("spinner").style.display="none";
-    document.getElementById("liveLog").textContent="tugadi — "+ (result.scan_type) +" skan, " + result.findings.length + " topilma.";
-    const tf=document.getElementById("toFull"); tf.href="metrics"==""?"#":"#"; tf.style.display="none";
+    document.getElementById("liveLog").innerHTML="tugadi — "+ esc(result.scan_type) +" skan, " + result.findings.length + " topilma. &nbsp; "+
+      "<a href='download/pdf' style='margin-right:12px'>⤓ PDF</a>"+
+      "<a href='download/html' style='margin-right:12px'>⤓ HTML</a>"+
+      "<a href='download/json'>⤓ JSON</a>";
   }
 }
 function showNotify(channels){

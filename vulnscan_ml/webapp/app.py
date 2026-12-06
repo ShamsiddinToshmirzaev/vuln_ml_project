@@ -270,6 +270,10 @@ def download(fmt):
     if fmt == "html":
         return Response(render_html(d), mimetype="text/html",
                         headers={"Content-Disposition": "attachment; filename=vulnscan_report.html"})
+    if fmt == "pdf":
+        from vulnscan.report_pdf import render_pdf
+        return Response(render_pdf(d), mimetype="application/pdf",
+                        headers={"Content-Disposition": "attachment; filename=vulnscan_report.pdf"})
     return redirect(url_for("index"))
 
 

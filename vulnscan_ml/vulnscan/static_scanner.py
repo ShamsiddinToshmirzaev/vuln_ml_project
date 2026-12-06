@@ -8,8 +8,9 @@ from .models import StaticModel
 from .report import Finding, ScanResult
 from .secrets_scan import scan_line
 
-EXTS = {".py", ".php", ".java", ".js", ".ts", ".jsx", ".tsx", ".cs", ".go", ".rb", ".kt", ".scala",
-        ".env", ".properties", ".yml", ".yaml", ".ini", ".cfg", ".conf", ".json", ".xml", ".sh", ".sql", ".config"}
+EXTS = {".py", ".php", ".java", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".cs", ".go", ".rb", ".kt", ".scala",
+        ".html", ".htm", ".vue", ".svelte", ".env", ".properties", ".yml", ".yaml", ".ini", ".cfg", ".conf",
+        ".toml", ".json", ".xml", ".sh", ".bash", ".ps1", ".sql", ".config", ".tf", ".txt"}
 SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", "dist", "build", "vendor", ".idea", "target"}
 COMMENT_RE = re.compile(r"^\s*(#|//|/\*|\*|<!--)")
 MAX_FILE = 1_000_000
@@ -99,8 +100,12 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -
         in_doc = None   # ochiq uchlik-qo'shtirnoqli blok belgisi (""" yoki ''')
         for i, line in enumerate(lines, 1):
             s = line.strip()
-            # ko'p qatorli uchlik-qo'shtirnoqli bloklar (docstring, blok SQL sxema) ichini o'tkazib yuborish.
-            # Toq sonli ajratgich blokni ochadi/yopadi (to'g'ri toggle).
+            # IMZO tekshiruvi HAR QANDAY qatorda ishlaydi: JS/HTML, izoh (comment), va
+            # ko'p qatorli satr (docstring) ichidagi maxfiy ma'lumotlar ham topiladi.
+            if len(s) >= 6:
+                emit_signatures(path, i, s)
+            # --- ML uchun filtrlash (izoh/docstring tashlanadi, chunki model kod satriga o'rgangan) ---
+            # Docstring/blok yopilishini (qisqa yopuvchi """ ni ham) LEN tekshiruvidan OLDIN ko'ramiz.
             if in_doc:
                 if in_doc in s:
                     in_doc = None
@@ -112,7 +117,6 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -
             if len(s) < 6 or (COMMENT_RE.match(s) and "=" not in s):
                 continue
             n_lines += 1
-            emit_signatures(path, i, s)   # imzo asosidagi aniq aniqlash
             batch.append(s[:400])
             meta.append((path, i, s))
             if len(batch) >= 512:

@@ -95,6 +95,9 @@ def main():
     d.add_argument("--login-pass", help="login parol")
     d.add_argument("--login-user-field", default="username", help="login forma foydalanuvchi maydoni (default username)")
     d.add_argument("--login-pass-field", default="password", help="login forma parol maydoni (default password)")
+    d.add_argument("--no-auto-auth", action="store_true",
+                   help="avtomatik ikkinchi (autentifikatsiyali) bosqichni o'chirish "
+                        "(default: 1-bosqich login'siz, so'ng topilgan/berilgan hisob bilan login ortida qayta skan)")
     d.add_argument("--brute", action="store_true",
                    help="default-cred uchun wordlist bo'yicha (cheklangan) brute-force yoqish")
     d.add_argument("--max-attempts", type=int, default=500, help="brute-force urinishlar chegarasi (default 500)")
@@ -137,7 +140,7 @@ def main():
                           verify=not a.no_verify, use_sqlmap=not a.no_sqlmap,
                           brute=a.brute, max_attempts=a.max_attempts,
                           credlist=a.credlist, userlist=a.userlist, passlist=a.passlist,
-                          cookie=a.cookie, login=login,
+                          cookie=a.cookie, login=login, auto_auth=not a.no_auto_auth,
                           progress=lambda m: print("   ", m))
         _print(res)
         _crawl_cmd = res.stats.get("sqlmap_crawl_buyrug'i")

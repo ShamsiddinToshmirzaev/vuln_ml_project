@@ -362,6 +362,7 @@ def scan_dynamic_stream():
     use_sqlmap = request.form.get("use_sqlmap") == "1"
     brute = request.form.get("brute") == "1"
     cookie = request.form.get("cookie", "").strip() or None
+    auto_auth = request.form.get("auto_auth", "1") != "0"
     login = None
     if request.form.get("login_url", "").strip():
         login = {"url": request.form["login_url"].strip(),
@@ -372,7 +373,7 @@ def scan_dynamic_stream():
     return _stream_scan(lambda progress, on_finding:
                         scan_target(url, endpoints, threshold=threshold, model=dynamic_model(),
                                     progress=progress, on_finding=on_finding, use_sqlmap=use_sqlmap,
-                                    brute=brute, cookie=cookie, login=login),
+                                    brute=brute, cookie=cookie, login=login, auto_auth=auto_auth),
                         notifier=_build_notifier())
 
 

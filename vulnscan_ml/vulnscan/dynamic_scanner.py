@@ -49,6 +49,7 @@ class Target:
         self.delay = delay
         self.s = requests.Session()
         self.s.headers.update(DEFAULT_HEADERS)
+        self.landing = None  # login'dan keyingi qo'nish sahifasi (crawl urug'i)
 
     def get(self, url, **kw):
         if self.delay:
@@ -91,6 +92,12 @@ class Target:
         from .features import FAIL_RE, SUCCESS_RE
         ok = has_cookie or bool(SUCCESS_RE.search(r.text)) or (r.status_code in (301, 302, 303)) \
             or not FAIL_RE.search(r.text)
+        # login'dan keyingi qo'nish sahifasi (masalan /dashboard) — crawl uchun urug'
+        try:
+            if ok and urlparse(r.url).path not in ("", "/", urlparse(full).path):
+                self.landing = r.url
+        except Exception:  # noqa: BLE001
+            pass
         return ok, ("sessiya ochildi" if has_cookie else f"javob status {r.status_code}")
 
 
@@ -350,15 +357,27 @@ FORM_RE = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.I | re.S)
 FORM_ATTR_RE = re.compile(r"""(action|method)\s*=\s*["']?([^"'\s>]+)""", re.I)
 
 
-def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40):
+def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40, seeds=None):
     """Saytni REKURSIV (BFS, bir necha qavat) kezib, formalar va havolalardagi parametrlarni topadi.
-    SQLi uchun endpoint ro'yxatini qaytaradi: {type:sqli, path, param, where, method}."""
+    SQLi uchun endpoint ro'yxatini qaytaradi: {type:sqli, path, param, where, method}.
+    seeds — qo'shimcha boshlang'ich URL'lar (masalan login'dan keyingi /dashboard)."""
     from collections import deque
     base = tgt.base_url + "/"
     base_host = urlparse(tgt.base_url).netloc
     found, seen = [], set()
     visited = set()
     queue = deque([("/", 0)])
+    for s in (seeds or []):
+        if not s:
+            continue
+        try:
+            u = urlparse(s)
+            if (u.netloc and u.netloc != base_host):
+                continue
+            p = (u.path or "/") + (("?" + u.query) if u.query else "")
+            queue.append((p, 0))
+        except Exception:  # noqa: BLE001
+            continue
 
     def internal(href):
         if not href or href.startswith(("mailto:", "javascript:", "tel:", "#", "data:")):
@@ -422,8 +441,9 @@ def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40):
     return found
 
 
-def _auto_endpoints(tgt, res=None, progress=None):
-    """endpoints berilmagan bo'lsa — nishondan avtomatik tuzadi (login + parametrlarni topish)."""
+def _auto_endpoints(tgt, res=None, progress=None, seeds=None):
+    """endpoints berilmagan bo'lsa — nishondan avtomatik tuzadi (login + parametrlarni topish).
+       seeds — qo'shimcha crawl urug'lari (login ortidagi qo'nish sahifasi)."""
     eps = []
     login = discover_login(tgt, progress)
     if login:
@@ -431,7 +451,7 @@ def _auto_endpoints(tgt, res=None, progress=None):
         if res is not None:
             res.log.append(f"login sahifasi avtomatik topildi: {login}")
     # formalar/havolalardan parametrlarni topish
-    params = discover_params(tgt, progress)
+    params = discover_params(tgt, progress, seeds=seeds)
     if params:
         eps += params
         if res is not None:
@@ -612,36 +632,10 @@ def _classify(obs, expected, model, classes, res, threshold, location, evidence)
     return False
 
 
-def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None,
-                verify=True, use_sqlmap=False, brute=False, max_attempts=500,
-                credlist=None, userlist=None, passlist=None, cookie=None, login=None) -> ScanResult:
-    """endpoints — tekshiriladigan nuqtalar ro'yxati, har biri lug'at:
-        {"type":"sqli","path":"/search","param":"q"}
-        {"type":"auth","path":"/login","user":"username","pass":"password"}
-        {"type":"idor","path":"/profile","param":"id","own":1,"others":[2,3,4]}
-    """
-    model = model or DynamicModel.load()
-    classes = model.classes_
-    tgt = Target(base_url, delay=delay)
-    res = ScanResult("dynamic", base_url)
-    # Autentifikatsiya: login ortidagi sahifalarni cookie/sessiya bilan crawl qilish uchun
-    if cookie:
-        tgt.set_cookies(cookie)
-        res.log.append("cookie o'rnatildi (autentifikatsiyali crawl)")
-        if progress:
-            progress("cookie bilan autentifikatsiya qilindi")
-    if login and login.get("url"):
-        ok, msg = tgt.login(login["url"], login.get("user_field", "username"),
-                            login.get("pass_field", "password"), login.get("user", ""), login.get("pass", ""))
-        res.log.append(f"login ({login['url']}): {'OK' if ok else 'muvaffaqiyatsiz'} — {msg}")
-        if progress:
-            progress(f"login: {'OK' if ok else 'muvaffaqiyatsiz'} — himoyalangan sahifalar crawl qilinadi")
-    # endpoints berilmagan bo'lsa — nishondan avtomatik topish (login sahifasi va h.k.)
-    if not endpoints:
-        if progress:
-            progress("endpointlar avtomatik aniqlanmoqda ...")
-        endpoints = _auto_endpoints(tgt, res, progress)
-    seen = 0
+def _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_finding,
+                   verify, use_sqlmap, brute, max_attempts, credlist, userlist, passlist, seen):
+    """Berilgan endpointlar ro'yxatini tekshiradi; yangi topilmalarni on_finding orqali uzatadi.
+       seen — shu paytgacha ko'rilgan topilmalar soni; yangilangan qiymatini qaytaradi."""
     for ep in endpoints:
         url = urljoin(tgt.base_url + "/", ep["path"].lstrip("/"))
         t = ep["type"]
@@ -664,7 +658,135 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
             for f in res.findings[seen:]:
                 on_finding(f)
         seen = len(res.findings)
-    res.stats = {"endpointlar": len(endpoints), "chegara": threshold}
+    return seen
+
+
+def _discovered_credentials(res, fallback_login_url):
+    """1-bosqichda topilgan default hisob(lar)dan avtomatik login uchun ma'lumot oladi.
+       (login_url, user, pass) yoki None qaytaradi."""
+    for f in res.findings:
+        if getattr(f, "vuln_type", None) != "default_credential":
+            continue
+        det = getattr(f, "details", None) or {}
+        u = det.get("topilgan login")
+        p = det.get("topilgan parol")
+        if u is None or p is None:
+            continue
+        # login URL — topilmaning joyi ("/login [admin/admin]") yoki fallback
+        loc = (getattr(f, "location", "") or "").split(" ")[0] or fallback_login_url
+        return loc, u, p
+    return None
+
+
+def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None,
+                verify=True, use_sqlmap=False, brute=False, max_attempts=500,
+                credlist=None, userlist=None, passlist=None, cookie=None, login=None,
+                auto_auth=True) -> ScanResult:
+    """endpoints — tekshiriladigan nuqtalar ro'yxati, har biri lug'at:
+        {"type":"sqli","path":"/search","param":"q"}
+        {"type":"auth","path":"/login","user":"username","pass":"password"}
+        {"type":"idor","path":"/profile","param":"id","own":1,"others":[2,3,4]}
+
+    Ikki bosqichli avtomatik tekshiruv:
+      1) login QILMASDAN skanerlaydi (umumiy, himoyalanmagan sahifalar).
+      2) agar autentifikatsiya mavjud bo'lsa — aniq cookie/login berilgan, yoki
+         1-bosqichda default hisob topilgan bo'lsa — sessiya ochib, login ORTIDAGI
+         sahifalarni qayta crawl qilib skanerlaydi va yangi topilmalarni qo'shadi.
+    """
+    model = model or DynamicModel.load()
+    classes = model.classes_
+    tgt = Target(base_url, delay=delay)
+    res = ScanResult("dynamic", base_url)
+
+    # --------- 1-BOSQICH: autentifikatsiyasiz (login qilmasdan) ---------
+    if progress:
+        progress("1-bosqich: login QILMASDAN skanerlanmoqda ...")
+    res.log.append("1-bosqich: autentifikatsiyasiz skanerlash")
+    explicit_eps = bool(endpoints)
+    if not endpoints:
+        if progress:
+            progress("endpointlar avtomatik aniqlanmoqda ...")
+        endpoints = _auto_endpoints(tgt, res, progress)
+    seen = _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_finding,
+                          verify, use_sqlmap, brute, max_attempts, credlist, userlist, passlist, 0)
+    pass1_count = len(res.findings)
+
+    # --------- Autentifikatsiya manbasini aniqlash ---------
+    auth_applied = False
+    auth_src = None  # "cookie" | "login" | "discovered"
+    if cookie:
+        auth_src = ("cookie", cookie)
+    elif login and login.get("url") and (login.get("user") or login.get("pass")):
+        auth_src = ("login", login)
+    elif auto_auth:
+        # 1-bosqichda topilgan default hisobni qayta ishlatib login ortiga kiramiz
+        fallback = (login or {}).get("url") or "/login"
+        disc = _discovered_credentials(res, fallback)
+        if disc:
+            auth_src = ("discovered", disc)
+
+    # --------- 2-BOSQICH: sessiya ochib, login ortidagi sahifalar ---------
+    if auth_src:
+        kind, data = auth_src
+        if kind == "cookie":
+            tgt.set_cookies(data)
+            auth_applied = True
+            res.log.append("2-bosqich: cookie bilan sessiya o'rnatildi (login ortidagi crawl)")
+            if progress:
+                progress("2-bosqich: cookie bilan autentifikatsiya — himoyalangan sahifalar crawl qilinmoqda")
+        else:
+            if kind == "login":
+                lu = data["url"]; uf = data.get("user_field", "username"); pf = data.get("pass_field", "password")
+                uu = data.get("user", ""); pp = data.get("pass", "")
+                src_note = "berilgan login"
+            else:  # discovered
+                lu, uu, pp = data; uf, pf = "username", "password"
+                uf, pf = detect_login_fields(tgt, urljoin(tgt.base_url + "/", lu.lstrip("/")), uf, pf, res)
+                src_note = f"1-bosqichda topilgan hisob ({uu}/{pp})"
+            full_lu = urljoin(tgt.base_url + "/", lu.lstrip("/")) if not lu.startswith("http") else lu
+            ok, msg = tgt.login(full_lu, uf, pf, uu, pp)
+            auth_applied = ok
+            res.log.append(f"2-bosqich: login ({lu}) — {src_note}: {'OK' if ok else 'muvaffaqiyatsiz'} — {msg}")
+            if progress:
+                progress(f"2-bosqich: login {'OK' if ok else 'muvaffaqiyatsiz'} ({src_note}) — himoyalangan sahifalar crawl qilinmoqda")
+
+    pass2_count = 0
+    if auth_applied:
+        # login ortidagi sahifalar: qo'nish sahifasidan (masalan /dashboard) boshlab
+        # qayta crawl — endi sessiya ochiq, himoyalangan sahifalar ko'rinadi
+        seeds = [tgt.landing] if tgt.landing else None
+        if seeds and progress:
+            progress(f"login'dan keyingi qo'nish sahifasidan crawl: {tgt.landing}")
+        auth_eps = _auto_endpoints(tgt, res, progress, seeds=seeds)
+        if explicit_eps:
+            # aniq berilgan endpointlarni ham sessiya bilan qayta urinib ko'ramiz
+            seen_paths = {(e.get("path"), e.get("param"), e.get("where")) for e in auth_eps}
+            auth_eps = list(endpoints) + [e for e in auth_eps
+                                          if (e.get("path"), e.get("param"), e.get("where")) not in seen_paths]
+        before = len(res.findings)
+        seen = _run_endpoints(tgt, auth_eps, model, classes, res, threshold, progress, on_finding,
+                              verify, use_sqlmap, brute, max_attempts, credlist, userlist, passlist, seen)
+        pass2_count = len(res.findings) - before
+        # login ortida topilgan yangi topilmalarni belgilaymiz
+        for f in res.findings[before:]:
+            f.details["bosqich"] = "autentifikatsiyadan keyin (login ortida)"
+    elif auth_src:
+        res.log.append("2-bosqich: login muvaffaqiyatsiz — autentifikatsiyali crawl o'tkazilmadi")
+
+    res.stats = {"endpointlar": len(endpoints), "chegara": threshold,
+                 "1-bosqich topilmalar": pass1_count,
+                 "autentifikatsiya": (auth_src[0] if auth_src else "yo'q"),
+                 "2-bosqich (login ortida) topilmalar": pass2_count}
+    # Ikki bosqichda bir xil topilma takrorlanishi mumkin — dublikatlarni olib tashlaymiz
+    uniq, seen_sig = [], set()
+    for f in res.findings:
+        sig = (f.vuln_type, (f.location or "").split(" ")[0],
+               f.details.get("topilgan login"), f.details.get("topilgan parol"))
+        if sig in seen_sig:
+            continue
+        seen_sig.add(sig)
+        uniq.append(f)
+    res.findings = uniq
     # Chuqur mustaqil tekshirish uchun butun-sayt sqlmap buyrug'i
     if any(e.get("type") == "sqli" for e in endpoints):
         res.stats["sqlmap_crawl_buyrug'i"] = sqlmap_crawl_cmd(base_url)

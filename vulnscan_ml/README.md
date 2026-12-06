@@ -122,10 +122,17 @@ Tekshiruv: operator-injection (`$ne` vs `$eq` javob farqi, auth bypass) va error
 - **Butun-sayt sqlmap crawl:** har dinamik skan natijasiga tayyor `sqlmap --crawl=2 --forms`
   buyrug'i qo'shiladi (mustaqil chuqur tekshirish uchun). CLI'da `--sqlmap-crawl [DEPTH]` bilan
   skaner uni o'zi ishga tushiradi (sekin).
-- **Autentifikatsiyali crawl (login ortidagi sahifalar):** skaner avval login qiladi yoki
-  tayyor cookie oladi, sessiyani saqlaydi va **himoyalangan sahifalarni** ham crawl/skan qiladi.
-  CLI: `--login-url /login --login-user admin --login-pass admin` yoki `--cookie "session=..."`.
-  Web-UI'da dinamik formaдagi "🔐 Autentifikatsiya" bo'limida.
+- **Avtomatik ikki bosqichli autentifikatsiyali crawl:** skaner avval **login QILMASDAN**
+  (1-bosqich) umumiy sahifalarni tekshiradi. So'ng, agar autentifikatsiya mavjud bo'lsa, o'zi
+  sessiya ochib **login ORTIDAGI himoyalangan sahifalarni** qayta crawl/skan qiladi (2-bosqich).
+  Autentifikatsiya manbai avtomatik tanlanadi: (a) berilgan `--cookie`, (b) berilgan
+  `--login-url/--login-user/--login-pass`, yoki (c) **1-bosqichda topilgan default hisob**
+  (masalan `admin/admin`) — hech narsa bermasangiz ham skaner topgan hisob bilan login qilib,
+  login'dan keyingi qo'nish sahifasidan (masalan `/dashboard`) crawl'ni davom ettiradi.
+  Statistikada `1-bosqich topilmalar`, `autentifikatsiya` (cookie/login/discovered) va
+  `2-bosqich (login ortida) topilmalar` ko'rsatiladi; login ortida topilganlar `bosqich`
+  belgisi bilan ajratiladi. 2-bosqichni o'chirish: `--no-auto-auth`.
+  Web-UI'da dinamik formaдagi "🔐 Autentifikatsiya" bo'limida (to'ldirish ixtiyoriy).
 - **DBMS fingerprint:** orqa baza turi (MySQL/PostgreSQL/SQLite/MSSQL/Oracle) xato matnidan aniqlanadi.
 - **WAF aniqlash:** payload bloklansa (403/406/429 yoki "mod_security/cloudflare/blocked") belgilanadi.
 - **PoC (takrorlash) curl:** har tasdiqlangan SQLi uchun tayyor `curl` buyrug'i hisobotда.

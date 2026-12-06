@@ -589,7 +589,8 @@ def _extract_body_extras(blob, endpoint):
         i = blob.find(name, pos)
         if i == -1:
             break
-        window = blob[i:i + 600]  # fetch opsiyalari odatda URL'dan keyin keladi
+        # tana URL'dan oldin ham (const body={...}; fetch(url,...)) yoki keyin ham bo'lishi mumkin
+        window = blob[max(0, i - 500):i + 700]
 
         def _ok(k, v):
             return (not _DYNAMIC_KEYS.search(k) and k.lower() not in _HEADER_KEYS

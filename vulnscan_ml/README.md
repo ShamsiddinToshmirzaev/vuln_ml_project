@@ -156,6 +156,27 @@ Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGA
 - **IDOR**: boshqa foydalanuvchi ID'si 200 qaytaradimi va mazmuni o'zinikidan hamda
   "mavjud emas" javobidan farq qiladimi, ruxsat rad etilmaganmi (403/denied emas).
 
+### SQLi — muvozanatsiz (imbalanced) ma'lumotlar tadqiqoti
+Haqiqatda zaif kod kam, xavfsiz kod ko'p — sinflar nomutanosib. Bu holat modelni ko'pchilik
+("xavfsiz") sinf tomon og'diradi: accuracy yuqori ko'rinadi, lekin SQLi **recall** past bo'ladi.
+`imbalance_study.py` buni tizimli o'rganadi — sun'iy nomutanosib (SQLi ~3%) va ustma-ust
+to'plamда usullarni solishtiradi:
+```bash
+python imbalance_study.py --ratio 0.03 --noise 0.15
+```
+| Usul | Recall (SQLi) | F1 |
+|---|---|---|
+| Baseline (ishlovsiz) | ~0.07 (deyarli hammasini o'tkazib yuboradi) | past |
+| class_weight=balanced | ~0.72 | ↑ |
+| Random Oversampling / SMOTE | ~0.68 | ↑ |
+| Random Undersampling | ~0.98 (yuqori recall, past precision) | — |
+| Threshold tuning (F1) | muvozanatli | eng yuqori F1 |
+
+Natija (`reports/imbalance_study.md`, `imbalance_metrics.png`, `imbalance_pr_curve.png`):
+nomutanosib to'plamда **accuracy aldamchi**, shuning uchun **PR-AUC** va **SQLi-sinf F1/Recall**
+asosiy ko'rsatkich sifatida olinadi. Shu sabab ishlab chiqarish modeli (`StaticModel`)
+`class_weight="balanced"` bilan o'qitiladi.
+
 ### Hardcoded Credentials — keng imzo (signature) qatlami
 Statik skanда ML model (Model 1) keng evristika beradi; unга qo'shimcha **imzo asosidagi**
 aniqlash ko'plab maxfiy ma'lumot turlarini **nomi bilan** topadi (gitleaks/trufflehog uslubida):

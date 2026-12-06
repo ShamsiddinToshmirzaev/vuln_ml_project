@@ -702,6 +702,77 @@ if __name__=="__main__":
             pass
 
 
+def t_pii_exposure():
+    """[18] PII Exposure: autentifikatsiyasiz shaxsiy ma'lumotlar oshkor bo'lishi."""
+    print("\n[18] PII Exposure: autentifikatsiyasiz shaxsiy ma'lumotlar tekshiruvi")
+    import tempfile
+    app_src = r"""
+from flask import Flask, jsonify
+app = Flask(__name__)
+USERS = [
+    {"id": 1, "name": "Alisher Navoiy", "email": "alisher@example.com",
+     "phone": "+998901234567", "passport": "AA1234567",
+     "jshshir": "12345678901234"},
+    {"id": 2, "name": "Bobur Mirzo", "email": "bobur@example.com",
+     "phone": "+998937654321", "passport": "AB9876543",
+     "jshshir": "98765432109876"},
+    {"id": 3, "name": "Ulugbek Temur", "email": "ulugbek@example.com",
+     "phone": "+998901112233", "passport": "AC5555555",
+     "jshshir": "55555555555555"}
+]
+@app.route("/")
+def index():
+    return "<html><body><h1>API Server</h1></body></html>"
+@app.route("/api/users")
+def users():
+    return jsonify(USERS)
+@app.route("/api/profiles")
+def profiles():
+    return jsonify(USERS)
+if __name__ == "__main__":
+    import sys; app.run(port=int(sys.argv[1]), debug=False)
+"""
+    port = free_port()
+    f = tempfile.NamedTemporaryFile(mode="w", suffix="_piiapp.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name, str(port)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        import requests as req
+        base = f"http://127.0.0.1:{port}"
+        for _ in range(30):
+            try:
+                req.get(base, timeout=1); break
+            except req.RequestException:
+                time.sleep(0.3)
+        from vulnscan.pii_exposure import check_pii_exposure
+        from vulnscan.dynamic_scanner import Target
+        from vulnscan.report import ScanResult
+        tgt = Target(base, delay=0)
+        res = ScanResult("dynamic", base)
+        count = check_pii_exposure(tgt, res)
+        pii_findings = [f for f in res.findings if f.vuln_type == "pii_exposure"]
+        check("PII Exposure: oshkor endpoint aniqlandi", count > 0,
+              f"{count} ta endpoint")
+        check("PII Exposure: Finding turi to'g'ri", bool(pii_findings),
+              f"{len(pii_findings)} ta finding")
+        # Kamida bitta finding'da email yoki passport haqida ma'lumot bo'lishi kerak
+        has_detail = any(
+            "email" in str(f.details).lower() or "passport" in str(f.details).lower()
+            for f in pii_findings
+        )
+        check("PII Exposure: tafsilotlarda PII turlari bor", has_detail,
+              f"details mavjud" if has_detail else "details yo'q")
+    except Exception as e:  # noqa: BLE001
+        check("PII Exposure", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -723,6 +794,7 @@ def main():
     t_root_login_redirect()
     t_redirect_to_login()
     t_queue_scanner()
+    t_pii_exposure()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

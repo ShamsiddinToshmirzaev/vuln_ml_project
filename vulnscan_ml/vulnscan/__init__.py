@@ -1,10 +1,12 @@
-"""VulnScan-ML: SQL Injection, Default Credentials, IDOR va Hardcoded Credentials
-zaifliklarini ikki mashinali o'qitish modeli yordamida aniqlovchi tizim.
+"""VulnScan-ML: SQL Injection, Default Credentials, IDOR, Hardcoded Credentials,
+NoSQL Injection va PII Exposure zaifliklarini mashinali o'qitish modeli va
+qoidaviy tekshiruv yordamida aniqlovchi tizim.
 
 Model 1 (StaticModel)  - manba kod satrlarini tahlil qiladi (SAST-ML):
                          safe / sqli / hardcoded_credential
 Model 2 (DynamicModel) - web-ilovaga yuborilgan zondlar natijasini tahlil qiladi (DAST-ML):
                          normal / sqli / default_credential / idor
+Qoidaviy (rule-based) - NoSQL Injection, PII Exposure (autentifikatsiyasiz)
 """
 
 __version__ = "1.0.0"
@@ -18,6 +20,7 @@ SEVERITY = {
     "default_credential": "Critical",
     "idor": "High",
     "nosqli": "Critical",
+    "pii_exposure": "High",
 }
 
 CWE = {
@@ -26,6 +29,7 @@ CWE = {
     "default_credential": "CWE-1392",
     "idor": "CWE-639",
     "nosqli": "CWE-943",
+    "pii_exposure": "CWE-359",
 }
 
 TITLE_UZ = {
@@ -34,6 +38,7 @@ TITLE_UZ = {
     "default_credential": "Standart (default) login/parol",
     "idor": "IDOR (Insecure Direct Object Reference)",
     "nosqli": "NoSQL Injection (MongoDB)",
+    "pii_exposure": "Autentifikatsiyasiz shaxsiy ma'lumotlar oshkor bo'lishi (PII Exposure)",
 }
 
 RECOMMENDATION_UZ = {
@@ -48,4 +53,8 @@ RECOMMENDATION_UZ = {
     "nosqli": "Foydalanuvchi kiritmasini qat'iy turlashtiring (faqat satr kutilsa, obyekt/operator "
               "qabul qilmang); so'rov operatorlarini ($ne, $gt, $where) filtrlang; mongo-sanitize "
               "kabi vositalardan foydalaning.",
+    "pii_exposure": "Shaxsiy ma'lumotlarni qaytaradigan API/sahifalarni autentifikatsiya bilan "
+                    "himoyalang; foydalanuvchi faqat o'z ma'lumotlarini ko'rishi kerak; "
+                    "ro'yxat endpointlariga access control qo'ying; PII ma'lumotlarni "
+                    "niqoblang (masking) yoki tokenizatsiya qiling.",
 }

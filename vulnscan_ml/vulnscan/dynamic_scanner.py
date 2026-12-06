@@ -1342,6 +1342,18 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
         endpoints = _auto_endpoints(tgt, res, progress)
     seen = _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_finding,
                           verify, use_sqlmap, brute, max_attempts, credlist, userlist, passlist, 0)
+
+    # --------- PII EXPOSURE: autentifikatsiyasiz shaxsiy ma'lumotlar tekshiruvi ---------
+    try:
+        from .pii_exposure import check_pii_exposure
+        # Yangi sessiya — cookie'siz (autentifikatsiyasiz holda tekshirish)
+        pii_tgt = Target(base_url, delay=delay)
+        pii_count = check_pii_exposure(pii_tgt, res, progress=progress, on_finding=on_finding)
+        if pii_count:
+            res.log.append(f"PII exposure: {pii_count} ta oshkor endpoint aniqlandi")
+    except Exception as e:  # noqa: BLE001
+        res.log.append(f"PII exposure tekshiruv xatosi: {e}")
+
     pass1_count = len(res.findings)
 
     # --------- Autentifikatsiya manbasini aniqlash ---------

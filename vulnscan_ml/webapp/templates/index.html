@@ -43,7 +43,8 @@ password = "P@ssw0rd123"'></textarea>
   <form id="dynamicForm" class="card" method="post" action="{{ url_for('scan_dynamic') }}" data-stream="{{ url_for('scan_dynamic_stream') }}">
     <h2>② Dinamik skan — Model 2 (DAST-ML)</h2>
     <p class="hint">Ishlab turgan web-ilovaga zondlar yuboradi: <b>SQL Injection</b>,
-      <b>Default Credentials</b>, <b>IDOR</b>. Javob anomaliyalarini model tasniflaydi.</p>
+      <b>Default Credentials</b>, <b>IDOR</b>, <b>NoSQL Injection</b>, <b>PII Exposure</b>.
+      Javob anomaliyalarini model tasniflaydi, PII oshkor bo'lishini qoidaviy tekshiradi.</p>
     <label>Nishon URL</label>
     <input type="url" name="url" placeholder="http://127.0.0.1:5001" required>
 

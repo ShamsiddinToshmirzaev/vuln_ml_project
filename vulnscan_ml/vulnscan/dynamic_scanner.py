@@ -703,16 +703,8 @@ def harvest_login_hints(tgt, progress=None, max_js=8):
                 break
         if preferred_enc:
             break
-    # Agar query parametrlarda muhim maydonlar bo'lsa (masalan ?action=login),
-    # ularni extras sifatida qo'shamiz (server body va query ikkalasini ko'rishi uchun)
-    for e in eps[:3]:
-        if "?" in e:
-            from urllib.parse import parse_qs, urlparse as _up
-            qs = parse_qs(_up(e).query)
-            for qk, qv in qs.items():
-                kl = qk.lower()
-                if not _DYNAMIC_KEYS.search(qk) and kl not in _HEADER_KEYS and kl not in _UI_LIB_KEYS:
-                    extras.setdefault(qk, qv[0])
+    # Query parametrlar URL'ning o'zida saqlanadi (endpoint path'da) —
+    # ularni body extras'ga qo'shish kerak emas, chunki server ularni URL'dan oladi
     if progress and (eps or ufs or pfs or extras):
         progress(f"JS'dan topildi: {len(eps)} endpoint, user={ufs[:3]} pass={pfs[:3]}"
                  + (f", qo'shimcha maydonlar={extras}" if extras else "")

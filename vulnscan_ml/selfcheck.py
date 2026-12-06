@@ -200,6 +200,41 @@ def t_nosqli():
         proc.terminate()
 
 
+def t_auth_sqli():
+    print("\n[8] Avtomatik autentifikatsiyali SQLi (login ortida, crawl bilan)")
+    app_path = os.path.join(ROOT, "demo_app", "auth_sqli_app.py")
+    if not os.path.exists(app_path):
+        print("  (o'tkazib yuborildi: auth_sqli_app topilmadi)")
+        return
+    proc = subprocess.Popen([sys.executable, "-I", app_path],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5010"
+        for _ in range(30):
+            try:
+                requests.get(base + "/", timeout=1)
+                break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        # 1) login QILMASDAN: login ortidagi SQLi topilmasligi kerak
+        r1 = scan_target(base, None, use_sqlmap=False, auto_auth=False)
+        sqli1 = [f for f in r1.findings if f.vuln_type == "sqli"]
+        check("login'siz: himoyalangan SQLi topilmaydi", not sqli1,
+              f"{len(sqli1)} ta topildi" if sqli1 else "0 (kutilganidek)")
+        # 2) TO'LIQ AVTOMATIK: default hisob topib, login qilib, crawl bilan SQLi topsin
+        r2 = scan_target(base, None, use_sqlmap=False, auto_auth=True)
+        sqli2 = [f for f in r2.findings if f.vuln_type == "sqli"]
+        check("avtomatik login + crawl: login ortidagi SQLi TASDIQLANDI",
+              bool(sqli2) and r2.stats.get("autentifikatsiya") == "discovered",
+              f"{len(sqli2)} ta SQLi, auth={r2.stats.get('autentifikatsiya')}")
+    except Exception as e:  # noqa: BLE001
+        check("Autentifikatsiyali SQLi", False, str(e))
+    finally:
+        proc.terminate()
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -211,6 +246,7 @@ def main():
     t_watch()
     t_benchmark()
     t_nosqli()
+    t_auth_sqli()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

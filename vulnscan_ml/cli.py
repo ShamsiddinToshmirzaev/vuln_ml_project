@@ -65,6 +65,7 @@ def main():
     s.add_argument("path")
     s.add_argument("--threshold", type=float, default=0.6)
     s.add_argument("--out", default="")
+    s.add_argument("--mask", action="store_true", help="topilgan maxfiy qiymatlarni niqoblash (default: to'liq ko'rsatiladi)")
     _add_notify_args(s)
 
     d = sub.add_parser("dynamic", help="Model 2: ishlab turgan ilovani tahlil qilish")
@@ -101,7 +102,7 @@ def main():
     a = ap.parse_args()
     if a.cmd == "static":
         from vulnscan.static_scanner import scan_path
-        res = scan_path(a.path, threshold=a.threshold, progress=lambda m: print("   ", m))
+        res = scan_path(a.path, threshold=a.threshold, mask_secrets=a.mask, progress=lambda m: print("   ", m))
         _print(res)
         _save(res, a.out)
         _notify(res, a)

@@ -161,9 +161,13 @@ Statik skanда ML model (Model 1) keng evristika beradi; unга qo'shimcha **im
 aniqlash ko'plab maxfiy ma'lumot turlarini **nomi bilan** topadi (gitleaks/trufflehog uslubida):
 AWS kaliti, GitHub/GitLab tokeni, Slack, Stripe, Google API kaliti, Twilio, SendGrid, npm/PyPI
 tokeni, maxfiy kalit (`-----BEGIN ... PRIVATE KEY-----`), JWT, `Authorization: Basic/Bearer`,
-va ulanish satrlari (`postgres://user:parol@...`, `mongodb://...`). Qiymatlar hisobotда
-niqoblanadi (`AKI**************`). Topilma modeli `Signature (<tur>)` ko'rinishida belgilanadi,
+va ulanish satrlari (`postgres://user:parol@...`, `mongodb://...`). Topilgan qiymat **to'liq
+ko'rsatiladi** (pentest hisoboti uchun); niqoblash kerak bo'lsa `--mask` bayrog'i bilan
+(`AKI**************`). Topilma modeli `Signature (<tur>)` ko'rinishida belgilanadi,
 ya'ni ML belgilamаса ham aniq imzo topsa — ko'rsatiladi (qamrov kengroq).
+
+> Diqqat: to'liq qiymat ko'rsatilgani uchun hisobot fayllarida (JSON/HTML) haqiqiy maxfiy
+> ma'lumotlar bo'ladi — ularni ehtiyotkorlik bilan saqlang/ulashing.
 
 ### Explainability — "nega belgilandi?"
 Har bir topilmага **eng ta'sirli belgilar** ilova qilinadi (`sabab` maydoni), shunда tahlilchи

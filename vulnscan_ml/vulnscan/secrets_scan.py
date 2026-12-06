@@ -51,8 +51,12 @@ def mask(value: str) -> str:
     return value[:3] + "*" * min(len(value) - 3, 14)
 
 
-def scan_line(line: str):
-    """Satrdagi maxfiy ma'lumotlarni qaytaradi: [(tur_nomi, niqoblangan_qiymat)]."""
+def scan_line(line: str, mask_value: bool = False):
+    """Satrdagi maxfiy ma'lumotlarni qaytaradi: [(tur_nomi, qiymat)].
+    mask_value=True bo'lsa qiymat niqoblanadi; default — to'liq ko'rsatiladi."""
+    def show(v):
+        return mask(v) if mask_value else v
+
     hits = []
     seen = set()
     for name, rx in SIGNATURES:
@@ -60,7 +64,7 @@ def scan_line(line: str):
         if m and name not in seen:
             seen.add(name)
             frag = m.group(0)
-            hits.append((name, mask(frag) if len(frag) < 80 else frag[:20] + "...[private key]"))
+            hits.append((name, show(frag) if len(frag) < 120 else frag[:60] + "...[private key]"))
     # aniq imzo bo'lsa, kengroq/umumiy qoidalar takror bermasin
     names = {n for n, _ in hits}
     if "URL bilan ulanish-satri (user:parol)" in names:
@@ -72,5 +76,5 @@ def scan_line(line: str):
         if gm and not ENV_RE.search(line):
             val = gm.group(gm.lastindex)
             if not PLACEHOLDER_RE.search(val) and shannon_entropy(val) > 1.5:
-                hits.append(("Qattiq yozilgan parol/kalit (tayinlash)", mask(val)))
+                hits.append(("Qattiq yozilgan parol/kalit (tayinlash)", show(val)))
     return hits

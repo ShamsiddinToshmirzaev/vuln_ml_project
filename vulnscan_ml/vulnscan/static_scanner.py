@@ -38,7 +38,7 @@ def iter_files(root):
                 yield os.path.join(dp, fn)
 
 
-def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -> ScanResult:
+def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None, mask_secrets=False) -> ScanResult:
     model = model or StaticModel.load()
     res = ScanResult("static", os.path.abspath(root))
     classes = model.classes_
@@ -61,7 +61,7 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -
                 # Imzo allaqachon aniq hardcoded-cred topgan satr uchun ML takrorini o'tkazib yuboramiz
                 if lab == "hardcoded_credential" and location in sig_lines:
                     continue
-                ev = mask_secret(raw) if lab == "hardcoded_credential" else raw
+                ev = (mask_secret(raw) if mask_secrets else raw) if lab == "hardcoded_credential" else raw
                 try:
                     _, top = explain_static(model, raw)
                     reason = reason_text(top)
@@ -78,12 +78,12 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -
 
     def emit_signatures(path, ln, raw):
         """Imzo (signature) asosidagi aniq hardcoded-cred topilmalari."""
-        for name, masked in scan_line(raw):
+        for name, value in scan_line(raw, mask_value=mask_secrets):
             location = loc(path, ln)
             sig_lines.add(location)
             finding = Finding("hardcoded_credential", location,
-                              f"{name}: {masked}", 0.98, f"Signature ({name})",
-                              {"tur": name, "qiymat (niqoblangan)": masked,
+                              f"{name}: {value}", 0.98, f"Signature ({name})",
+                              {"tur": name, "qiymat": value,
                                "tasdiqlash": f"✅ Imzo mosligi: {name}"})
             res.findings.append(finding)
             if on_finding:

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_sub %}Barcha skanlar bo'yicha interaktiv jamlanma{% endblock %}
+{% block topbar_right %}
+  <button id="refresh" class="ghost" style="margin:0;padding:8px 14px">↻ Yangilash</button>
+  <button id="clear" class="danger" style="margin:0;padding:8px 14px">🗑 Tarix</button>
+{% endblock %}
 {% block body %}
-<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
-  <h2 style="margin:0">Interaktiv Dashboard</h2>
-  <span class="muted" style="font-size:13px">barcha skanlar bo'yicha jamlanma</span>
-  <button id="refresh" style="margin:0 0 0 auto;padding:7px 12px">↻ Yangilash</button>
-  <button id="clear" style="margin:0;background:#3a2330">🗑 Tarixni tozalash</button>
-</div>
 
 <div class="cards" id="stats"></div>
 

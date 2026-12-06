@@ -290,6 +290,85 @@ def dashboard():
     return render_template("dashboard.html")
 
 
+def _wordlist_counts():
+    wl = os.path.join(ROOT, "wordlists")
+    out = {}
+    for fn in ("default_creds.txt", "usernames.txt", "passwords.txt"):
+        p = os.path.join(wl, fn)
+        try:
+            with open(p, encoding="utf-8") as f:
+                out[fn] = sum(1 for ln in f if ln.strip() and not ln.startswith("#"))
+        except OSError:
+            out[fn] = 0
+    return out
+
+
+def _admin_status():
+    from vulnscan.config import load_config, notify_settings
+    cfg, cfg_path = load_config()
+    n = notify_settings(cfg)
+    try:
+        sm = static_model().classes_
+    except Exception:  # noqa: BLE001
+        sm = []
+    try:
+        dm = dynamic_model().classes_
+    except Exception:  # noqa: BLE001
+        dm = []
+    return {
+        "static_classes": list(sm), "dynamic_classes": list(dm),
+        "static_ok": bool(sm), "dynamic_ok": bool(dm),
+        "wordlists": _wordlist_counts(),
+        "history_count": len(_load_history()),
+        "config_path": cfg_path or os.path.join(ROOT, "vulnscan.config.json"),
+        "notify": {
+            "webhook": n.get("webhook", ""), "slack": n.get("slack", ""),
+            "telegram_token": n.get("telegram_token", ""), "telegram_chat_id": n.get("telegram_chat_id", ""),
+            "min_severity": n.get("min_severity", "High"),
+        },
+    }
+
+
+@app.route("/admin")
+def admin():
+    return render_template("admin.html", st=_admin_status(), saved=request.args.get("saved"))
+
+
+@app.route("/admin/notify", methods=["POST"])
+def admin_notify():
+    from vulnscan.config import load_config
+    cfg, cfg_path = load_config()
+    cfg = cfg or {}
+    notify = cfg.get("notify", {}) or {}
+    for key, field in [("webhook", "notify_webhook"), ("slack", "notify_slack"),
+                       ("telegram_token", "telegram_token"), ("telegram_chat_id", "telegram_chat"),
+                       ("min_severity", "notify_min")]:
+        notify[key] = request.form.get(field, "").strip()
+    cfg["notify"] = notify
+    path = cfg_path or os.path.join(ROOT, "vulnscan.config.json")
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2, ensure_ascii=False)
+    except OSError as e:
+        return render_template("admin.html", st=_admin_status(), error=str(e))
+    return redirect(url_for("admin", saved=1))
+
+
+@app.route("/admin/test-notify", methods=["POST"])
+def admin_test_notify():
+    from vulnscan.notifier import Notifier
+    n = Notifier.from_config()
+    if not n.configured:
+        return jsonify({"ok": False, "msg": "Ogohlantirish sozlanmagan"})
+    dummy = {"scan_type": "admin-test", "target": "VulnScan-ML admin", "summary": {"sqli": 1},
+             "findings": [{"vuln_type": "sqli", "title": "SINOV ogohlantirishi", "cwe": "CWE-89",
+                           "severity": "Critical", "location": "admin/test", "confidence": 0.99,
+                           "details": {}}]}
+    out = n.send(dummy)
+    return jsonify({"ok": all(ok for _, ok, _ in out) if out else False,
+                    "channels": [[c, bool(ok), info] for c, ok, info in out]})
+
+
 @app.route("/api/history")
 def api_history():
     return jsonify(_load_history())

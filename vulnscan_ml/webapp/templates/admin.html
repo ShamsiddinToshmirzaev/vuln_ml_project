@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block page_title %}Admin{% endblock %}
+{% block page_sub %}Tizim holati va sozlamalar{% endblock %}
+{% block body %}
+
+{% if saved %}<div class="okbox">✅ Ogohlantirish sozlamalari saqlandi.</div>{% endif %}
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+<!-- Tizim holati -->
+<div class="cards" style="margin-top:4px">
+  <div class="stat"><div class="n" style="color:{{ 'var(--ok)' if st.static_ok else 'var(--crit)' }}">
+      {{ '●' if st.static_ok else '○' }}</div><div class="l">Model 1 (statik)</div></div>
+  <div class="stat"><div class="n" style="color:{{ 'var(--ok)' if st.dynamic_ok else 'var(--crit)' }}">
+      {{ '●' if st.dynamic_ok else '○' }}</div><div class="l">Model 2 (dinamik)</div></div>
+  <div class="stat"><div class="n">{{ st.wordlists.values()|sum }}</div><div class="l">wordlist yozuvlari</div></div>
+  <div class="stat"><div class="n">{{ st.history_count }}</div><div class="l">skan tarixi</div></div>
+</div>
+
+<div class="grid">
+  <!-- Ogohlantirish sozlamalari -->
+  <form class="card" method="post" action="{{ url_for('admin_notify') }}">
+    <h2>🔔 Ogohlantirish sozlamalari</h2>
+    <p class="hint">Bu yerda saqlangan sozlamalar barcha skanlarга (CLI, web, watch) avtomatik
+      qo'llanadi. Fayl: <code class="k">{{ st.config_path }}</code></p>
+    <label>Umumiy webhook URL</label>
+    <input type="url" name="notify_webhook" value="{{ st.notify.webhook }}" placeholder="https://example.com/hook">
+    <label>Slack Incoming Webhook</label>
+    <input type="url" name="notify_slack" value="{{ st.notify.slack }}" placeholder="https://hooks.slack.com/services/...">
+    <div class="row">
+      <div><label>Telegram bot tokeni</label><input type="text" name="telegram_token" value="{{ st.notify.telegram_token }}" placeholder="123456:ABC-..."></div>
+      <div><label>Telegram chat ID</label><input type="text" name="telegram_chat" value="{{ st.notify.telegram_chat_id }}" placeholder="-100123..."></div>
+    </div>
+    <label>Minimal xavf darajasi</label>
+    <select name="notify_min">
+      {% for s in ['Critical','High','Medium','Low'] %}
+      <option value="{{ s }}" {{ 'selected' if st.notify.min_severity==s else '' }}>{{ s }}</option>
+      {% endfor %}
+    </select>
+    <div style="display:flex;gap:10px;align-items:center">
+      <button type="submit">💾 Saqlash</button>
+      <button type="button" class="ghost" id="testBtn">✈️ Sinov yuborish</button>
+    </div>
+    <div id="testResult" style="margin-top:6px"></div>
+  </form>
+
+  <!-- Tizim ma'lumoti -->
+  <div class="card">
+    <h2>🧩 Tizim ma'lumoti</h2>
+    <table>
+      <tr><th>Komponent</th><th>Holat</th></tr>
+      <tr><td>Model 1 — statik (SAST-ML)</td>
+          <td>{% if st.static_ok %}<span class="sev Low">faol</span> {{ st.static_classes|join(', ') }}
+              {% else %}<span class="sev Critical">yuklanmagan</span>{% endif %}</td></tr>
+      <tr><td>Model 2 — dinamik (DAST-ML)</td>
+          <td>{% if st.dynamic_ok %}<span class="sev Low">faol</span> {{ st.dynamic_classes|join(', ') }}
+              {% else %}<span class="sev Critical">yuklanmagan</span>{% endif %}</td></tr>
+      {% for name, cnt in st.wordlists.items() %}
+      <tr><td>wordlist: <code class="k">{{ name }}</code></td><td>{{ cnt }} yozuv</td></tr>
+      {% endfor %}
+    </table>
+
+    <hr class="sep">
+    <h3>⚠️ Xavfli zona</h3>
+    <p class="hint">Skan tarixini (dashboard ma'lumoti) butunlay o'chiradi.</p>
+    <button class="danger" id="clearHist">🗑 Skan tarixini tozalash</button>
+    <div id="clearResult" class="muted" style="font-size:12px;margin-top:8px"></div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:20px">
+  <h2>📖 Qo'llanma</h2>
+  <table>
+    <tr><th>Amal</th><th>Buyruq / joy</th></tr>
+    <tr><td>Statik skan (kod)</td><td><code class="k">python cli.py static &lt;yo'l&gt;</code> yoki Skanerlash sahifasi</td></tr>
+    <tr><td>Dinamik skan (jonli ilova)</td><td><code class="k">python cli.py dynamic &lt;url&gt; --authorize</code></td></tr>
+    <tr><td>Avtomatik kuzatuv</td><td><code class="k">python cli.py watch</code></td></tr>
+    <tr><td>Telegram sinovi</td><td><code class="k">python cli.py notify-test</code> yoki yuqoridagi "Sinov yuborish"</td></tr>
+    <tr><td>O'z-o'zini tekshirish</td><td><code class="k">python selfcheck.py</code></td></tr>
+  </table>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById("testBtn").onclick=async function(){
+  const r=document.getElementById("testResult"); r.innerHTML="<span class='muted' style='font-size:12px'>yuborilmoqda...</span>";
+  try{
+    const resp=await fetch("{{ url_for('admin_test_notify') }}",{method:"POST"});
+    const d=await resp.json();
+    if(d.ok){ r.innerHTML="<div class='okbox'>✅ Yuborildi: "+(d.channels||[]).map(c=>c[0]).join(', ')+"</div>"; }
+    else if(d.channels){ r.innerHTML="<div class='warn'>Qisman/xato: "+d.channels.map(c=>c[0]+' ('+c[2]+')').join('; ')+"</div>"; }
+    else { r.innerHTML="<div class='warn'>"+(d.msg||'Sozlanmagan')+"</div>"; }
+  }catch(e){ r.innerHTML="<div class='err'>"+e.message+"</div>"; }
+};
+document.getElementById("clearHist").onclick=async function(){
+  if(!confirm("Butun skan tarixi o'chirilsinmi?")) return;
+  await fetch("{{ url_for('api_history_clear') }}",{method:"POST"});
+  document.getElementById("clearResult").textContent="Tarix tozalandi.";
+};
+</script>
+{% endblock %}

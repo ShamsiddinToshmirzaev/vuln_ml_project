@@ -124,10 +124,19 @@ python cli.py dynamic http://127.0.0.1:5001 --authorize --no-sqlmap # sqlmapsiz 
 ```
 Web-UI'da dinamik forma ostidagi "sqlmap bilan ham tasdiqlash" katagi (default belgilangan).
 
-> **Default Credentials nishonда topilmasa:** (1) skaner login formasidagi maydon nomlarini
-> (`username`/`password`, yoki `email`/`pwd` va h.k.) endi **avtomatik aniqlaydi**; (2) agar
-> ilovangizning standart login/paroli umumiy ro'yxatда bo'lmasa, endpoint konfiguratsiyasига
-> `"creds": [["admin","parol"]]` qo'shib, aniq sinab ko'rishingiz mumkin.
+**Wordlist va brute-force:** default-cred aniqlash wordlist asosida ishlaydi:
+- Ichki `wordlists/default_creds.txt` (keng tarqalgan `user:pass` juftliklari) **doim** sinaladi.
+- `--brute` yoqilsa, `wordlists/usernames.txt` × `wordlists/passwords.txt` ko'paytmasidан
+  (cheklangan, `--max-attempts`, default 500) brute-force qiladi. **Lockout/rate-limit**
+  (429 yoki "too many/locked") aniqlansa — darhol to'xtaydi (ortiqcha urinish yo'q).
+- O'z fayllaringiz (masalan SecLists): `--credlist user:pass.txt`, `--userlist`, `--passlist`.
+```bash
+python cli.py dynamic http://127.0.0.1:5001 --authorize --brute
+python cli.py dynamic http://TARGET --authorize --credlist seclists/default-creds.txt
+```
+Login formasidagi maydon nomlari (`username`/`password`, `email`/`pwd`...) **avtomatik aniqlanadi**.
+Ilovaga xos aniq hisobni config'da ham berish mumkin: `"creds": [["admin","parol"]]`.
+Web-UI dinamik formasida "wordlist brute-force" katagi bor.
 
 ### IDOR va Default Credentials tasdiqlash
 Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGAN" deyiladi:

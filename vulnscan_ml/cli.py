@@ -79,6 +79,12 @@ def main():
                    help="ko'p-texnikali tasdiqlashni o'chirish (faqat ML)")
     d.add_argument("--no-sqlmap", action="store_true",
                    help="SQLi ni sqlmap bilan tasdiqlashni o'chirish (default: yoqilgan, sekinroq)")
+    d.add_argument("--brute", action="store_true",
+                   help="default-cred uchun wordlist bo'yicha (cheklangan) brute-force yoqish")
+    d.add_argument("--max-attempts", type=int, default=500, help="brute-force urinishlar chegarasi (default 500)")
+    d.add_argument("--credlist", help="user:pass juftliklari fayli (masalan SecLists)")
+    d.add_argument("--userlist", help="foydalanuvchilar wordlist fayli (brute uchun)")
+    d.add_argument("--passlist", help="parollar wordlist fayli (brute uchun)")
     _add_notify_args(d)
 
     w = sub.add_parser("watch", help="Avtomatik kuzatuv: config'dagi nishonlarni davriy skanerlab, yangi zaifliklar haqida xabar yuboradi")
@@ -114,7 +120,10 @@ def main():
                 {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]},
             ]
         res = scan_target(a.url, endpoints, threshold=a.threshold, delay=a.delay,
-                          verify=not a.no_verify, use_sqlmap=not a.no_sqlmap, progress=lambda m: print("   ", m))
+                          verify=not a.no_verify, use_sqlmap=not a.no_sqlmap,
+                          brute=a.brute, max_attempts=a.max_attempts,
+                          credlist=a.credlist, userlist=a.userlist, passlist=a.passlist,
+                          progress=lambda m: print("   ", m))
         _print(res)
         _save(res, a.out)
         _notify(res, a)

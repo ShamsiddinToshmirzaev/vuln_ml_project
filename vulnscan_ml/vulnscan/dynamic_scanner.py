@@ -169,7 +169,12 @@ def detect_login_fields(tgt, login_url, user_field, pass_field, res=None):
 
 
 # --------------------------------------------------------------- Default credentials
-def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold, verify=True, extra_creds=None):
+LOCKOUT_RE = re.compile(r"(too many|locked|lockout|rate.?limit|try again later|ko'p urinish|bloklandi)", re.I)
+
+
+def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold,
+                        verify=True, extra_creds=None, credlist=None, userlist=None, passlist=None,
+                        brute=False, max_attempts=500, progress=None):
     # Login formasidagi maydon nomlarini avtomatik aniqlash (nishon boshqacha nomlagan bo'lsa ham ishlaydi)
     user_field, pass_field = detect_login_fields(tgt, login_url, user_field, pass_field, res)
     try:
@@ -178,14 +183,24 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
         res.log.append(f"login bazaviy so'rovi xato {login_url}: {e}")
         return
     classes_l = list(classes)
-    # config'dan berilgan ilovaga xos hisoblar avval sinaladi, so'ng umumiy ro'yxat
-    creds = [tuple(c) for c in (extra_creds or [])] + DEFAULT_LOGINS
+    # Nomzod hisoblar: config "creds" -> tashqi wordlist -> ichki default -> (brute) user×pass
+    from .wordlists import build_candidates
+    creds = build_candidates(extra_creds, credlist, userlist, passlist, brute, max_attempts)
+    res.log.append(f"default-cred: {len(creds)} nomzod sinaladi" + (" (brute yoqilgan)" if brute else ""))
+    tried = 0
     for u, p in creds:
+        tried += 1
+        if progress and tried % 25 == 0:
+            progress(f"default-cred urinish {tried}/{len(creds)} ...")
         try:
             pr, pt = tgt.post(login_url, {user_field: u, pass_field: p})
         except requests.RequestException as e:
             res.log.append(f"login urinishi xato {u}: {e}")
             continue
+        # Lockout / rate-limit aniqlansa — to'xtaymiz (ortiqcha urinish zararli)
+        if pr.status_code in (429,) or LOCKOUT_RE.search(pr.text):
+            res.log.append(f"default-cred: urinishlarni cheklash aniqlandi ({tried}-urinishда), to'xtatildi")
+            break
         obs = {"probe_type": "auth",
                "base_body": base_r.text, "base_status": base_r.status_code, "base_time": base_t,
                "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": pt, "alt_body": "",
@@ -283,7 +298,9 @@ def _classify(obs, expected, model, classes, res, threshold, location, evidence)
     return False
 
 
-def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None, verify=True, use_sqlmap=False) -> ScanResult:
+def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None,
+                verify=True, use_sqlmap=False, brute=False, max_attempts=500,
+                credlist=None, userlist=None, passlist=None) -> ScanResult:
     """endpoints — tekshiriladigan nuqtalar ro'yxati, har biri lug'at:
         {"type":"sqli","path":"/search","param":"q"}
         {"type":"auth","path":"/login","user":"username","pass":"password"}
@@ -302,7 +319,12 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
         if t == "sqli":
             check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify, use_sqlmap=use_sqlmap)
         elif t == "auth":
-            check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"), model, classes, res, threshold, verify=verify, extra_creds=ep.get("creds"))
+            check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"),
+                                 model, classes, res, threshold, verify=verify, extra_creds=ep.get("creds"),
+                                 credlist=ep.get("credlist", credlist), userlist=ep.get("userlist", userlist),
+                                 passlist=ep.get("passlist", passlist),
+                                 brute=ep.get("brute", brute), max_attempts=ep.get("max_attempts", max_attempts),
+                                 progress=progress)
         elif t == "idor":
             check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others", [2, 3, 4, 5]), model, classes, res, threshold, verify=verify)
         if on_finding:

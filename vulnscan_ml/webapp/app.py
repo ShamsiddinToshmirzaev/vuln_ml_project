@@ -286,9 +286,10 @@ def scan_dynamic_stream():
     except json.JSONDecodeError as e:
         return jsonify({"error": f"Endpointlar JSON xato: {e}"}), 400
     use_sqlmap = request.form.get("use_sqlmap") == "1"
+    brute = request.form.get("brute") == "1"
     return _stream_scan(lambda progress, on_finding:
                         scan_target(url, endpoints, threshold=threshold, model=dynamic_model(),
-                                    progress=progress, on_finding=on_finding, use_sqlmap=use_sqlmap),
+                                    progress=progress, on_finding=on_finding, use_sqlmap=use_sqlmap, brute=brute),
                         notifier=_build_notifier())
 
 

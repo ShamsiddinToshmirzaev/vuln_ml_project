@@ -60,6 +60,8 @@ password = "P@ssw0rd123"'></textarea>
       Nishon tizimni xavfsizlik tekshiruvidan o'tkazishga ruxsatim borligini tasdiqlayman.</label>
     <label class="check"><input type="checkbox" name="use_sqlmap" value="1" checked>
       SQLi ni tashqi vosita <b>sqlmap</b> bilan ham tasdiqlash (aniqroq, lekin sekinroq).</label>
+    <label class="check"><input type="checkbox" name="brute" value="1">
+      Default-cred uchun <b>wordlist brute-force</b> (ko'proq hisob sinaladi; lockout aniqlansa to'xtaydi).</label>
     {{ notify_fields() }}
     <button type="submit">Dinamik skanni ishga tushirish</button>
   </form>

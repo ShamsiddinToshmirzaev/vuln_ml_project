@@ -35,8 +35,16 @@ def format_text(result: dict, min_severity="High") -> str:
         return head + "\n✅ Yuqori xavfli zaiflik topilmadi."
     lines = [head, ""]
     for f in sent[:20]:
-        lines.append(f"{SEV_EMOJI.get(f['severity'], '•')} *{f['severity']}* — {f['title']} "
-                     f"({f['cwe']})\n    ↳ `{f['location']}` · ishonch {f['confidence']*100:.0f}%")
+        block = (f"{SEV_EMOJI.get(f['severity'], '•')} *{f['severity']}* — {f['title']} "
+                 f"({f['cwe']})\n    ↳ `{f['location']}` · ishonch {f['confidence']*100:.0f}%")
+        det = f.get("details") or {}
+        # Topilgan zaif hisob (default-cred) — login/parolni ko'rsatish
+        if det.get("topilgan login") is not None:
+            block += f"\n    🔑 login/parol: `{det.get('topilgan login')}` / `{det.get('topilgan parol')}`"
+        # Tasdiqlash xulosasi (SQLi/IDOR/default-cred)
+        if det.get("tasdiqlash"):
+            block += f"\n    {det['tasdiqlash']}"
+        lines.append(block)
     if len(sent) > 20:
         lines.append(f"… va yana {len(sent) - 20} ta.")
     return "\n".join(lines)

@@ -280,7 +280,7 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
                 res.log.append(f"default-cred tasdiqlash xatosi: {e}")
         if v["confirmed"] or ml_flag:
             _emit_access_finding(res, "default_credential", f"{login_url} [{u}/{p}]",
-                                 f"standart hisob '{u}' '{p}' paroli bilan kirish muvaffaqiyatli",
+                                 f"standart hisob — login: '{u}', parol: '{p}' — bilan kirish muvaffaqiyatli",
                                  prob, classes, ml_flag, v,
                                  extra={"topilgan login": u, "topilgan parol": p,
                                         "maydonlar": f"{user_field} / {pass_field}"})

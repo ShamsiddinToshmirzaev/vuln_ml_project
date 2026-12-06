@@ -10,6 +10,10 @@ Magistrlik dissertatsiyasi uchun ikki qism:
 - **`vuln_test_app/`** — ataylab zaif (SQLi + Hardcoded) namunaviy Flask ilovasi,
   skanerni sinash uchun nishon. Batafsil: [`vuln_test_app/README.md`](vuln_test_app/README.md).
 
+- **`default_creds_app/`** — standart (default) login/parol bilan kiradigan ataylab zaif
+  ilova (admin/admin va h.k.), default-credential aniqlashni sinash uchun.
+  Batafsil: [`default_creds_app/README.md`](default_creds_app/README.md).
+
 ## Tez boshlash
 ```bash
 cd vulnscan_ml

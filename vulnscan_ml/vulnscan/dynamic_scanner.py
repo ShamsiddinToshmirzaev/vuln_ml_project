@@ -64,6 +64,46 @@ class Target:
         r = self.s.post(url, data=data, timeout=self.timeout, allow_redirects=False, **kw)
         return r, time.time() - t0
 
+    def send(self, method, url, **kw):
+        """Umumiy so'rov (har xil injektsiya nuqtasi uchun): headers/json/data/params."""
+        if self.delay:
+            time.sleep(self.delay)
+        t0 = time.time()
+        r = self.s.request(method.upper(), url, timeout=self.timeout, allow_redirects=False, **kw)
+        return r, time.time() - t0
+
+
+def build_injector(tgt, url, ep):
+    """Berilgan nuqtaга (query/body/header/json) `value` joylaydigan funksiya qaytaradi.
+    inject(value) -> (javob_matni, status, vaqt). ep: {where, param, method, params, headers}."""
+    where = ep.get("where", "query")
+    param = ep.get("param", ep.get("user", "id"))
+    method = ep.get("method", "POST" if where in ("body", "json") else "GET").upper()
+    base_params = dict(ep.get("params", {}))
+    base_headers = dict(ep.get("headers", {}))
+
+    def inject(value):
+        try:
+            if where == "query":
+                r, dt = tgt.send(method, _set_param(url, param, value),
+                                 data=base_params or None, headers=base_headers or None)
+            elif where == "body":
+                data = dict(base_params); data[param] = value
+                r, dt = tgt.send("POST", url, data=data, headers=base_headers or None)
+            elif where == "json":
+                js = dict(base_params); js[param] = value
+                r, dt = tgt.send("POST", url, json=js, headers=base_headers or None)
+            elif where == "header":
+                headers = dict(base_headers); headers[param] = value
+                r, dt = tgt.send(method, url, headers=headers)
+            else:
+                r, dt = tgt.get(_set_param(url, param, value))
+            return r.text, r.status_code, dt
+        except Exception:  # noqa: BLE001
+            return "", 0, 0.0
+
+    return inject
+
 
 def _set_param(url, name, value):
     u = urlparse(url)
@@ -76,20 +116,39 @@ def _had_new_cookie(resp):
     return bool(resp.cookies) or "set-cookie" in {k.lower() for k in resp.headers}
 
 
+def _poc_curl(url, ep, payload="1' OR '1'='1' -- "):
+    """Tasdiqlangan SQLi uchun takrorlash (reproduction) curl buyrug'i."""
+    where = ep.get("where", "query")
+    param = ep.get("param", "id")
+    import shlex
+    pv = payload
+    if where == "query":
+        return f"curl -G {shlex.quote(url)} --data-urlencode {shlex.quote(param + '=' + pv)}"
+    if where == "body":
+        return f"curl {shlex.quote(url)} --data-urlencode {shlex.quote(param + '=' + pv)}"
+    if where == "json":
+        import json as _j
+        return f"curl {shlex.quote(url)} -H 'Content-Type: application/json' -d {shlex.quote(_j.dumps({param: pv}))}"
+    if where == "header":
+        return f"curl {shlex.quote(url)} -H {shlex.quote(param + ': ' + pv)}"
+    return f"curl {shlex.quote(url)}"
+
+
 # --------------------------------------------------------------- SQLi
-def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold, verify=True, use_sqlmap=False):
-    try:
-        base_r, base_t = tgt.get(_set_param(url, param, BENIGN))
-        true_r, true_t = tgt.get(_set_param(url, param, SQLI_TRUE))
-        false_r, _ = tgt.get(_set_param(url, param, SQLI_FALSE))
-        quote_r, _ = tgt.get(_set_param(url, param, SQLI_QUOTE))
-    except requests.RequestException as e:
-        res.log.append(f"sqli so'rovi xato {url}?{param}: {e}")
-        return
+def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold,
+               verify=True, use_sqlmap=False, ep=None):
+    ep = dict(ep or {}); ep.setdefault("param", param); ep.setdefault("where", "query")
+    where = ep.get("where", "query")
+    inject = build_injector(tgt, url, ep)
+    # Bazaviy/rost/yolg'on/buzuq zondlar — injektsiya nuqtasiga mos
+    base_body, base_status, base_t = inject(BENIGN)
+    true_body, true_status, true_t = inject(SQLI_TRUE)
+    false_body, _, _ = inject(SQLI_FALSE)
+    quote_body, _, _ = inject(SQLI_QUOTE)
     obs = {"probe_type": "sqli",
-           "base_body": base_r.text, "base_status": base_r.status_code, "base_time": base_t,
-           "probe_body": true_r.text, "probe_status": true_r.status_code, "probe_time": true_t,
-           "alt_body": false_r.text, "error_body": quote_r.text,
+           "base_body": base_body, "base_status": base_status, "base_time": base_t,
+           "probe_body": true_body, "probe_status": true_status, "probe_time": true_t,
+           "alt_body": false_body, "error_body": quote_body,
            "new_cookie": False, "redirect": False, "foreign_marker": False}
     # 1) ML bashorati (Model 2)
     pr = model.predict_proba([obs])[0]
@@ -97,12 +156,13 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
     ml_prob = float(pr[classes_l.index("sqli")]) if "sqli" in classes_l else 0.0
     ml_flag = (int(pr.argmax()) == classes_l.index("sqli")) and ml_prob >= threshold if "sqli" in classes_l else False
 
-    # 2) Mustaqil, deterministik texnikalar bilan tasdiqlash
-    v = {"confirmed": False, "techniques": [], "count": 0}
+    # 2) Mustaqil, deterministik texnikalar bilan tasdiqlash (+ DBMS/WAF)
+    v = {"confirmed": False, "techniques": [], "count": 0, "dbms": None, "waf": False}
     if verify:
         try:
             from .sqli_verify import verify_sqli
-            v = verify_sqli(tgt, url, param, use_sqlmap=use_sqlmap)
+            v = verify_sqli(inject, use_sqlmap=use_sqlmap,
+                            sqlmap_args=(url, param) if where == "query" else None)
         except Exception as e:  # noqa: BLE001
             res.log.append(f"sqli tasdiqlash xatosi: {e}")
 
@@ -110,18 +170,26 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
     if not (v["confirmed"] or ml_flag):
         return
 
+    loc_label = {"query": "query", "body": "POST tana", "json": "JSON tana", "header": "HTTP sarlavha"}.get(where, where)
     details = {"ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)},
-               "ML ishonch (sqli)": round(ml_prob, 3)}
+               "ML ishonch (sqli)": round(ml_prob, 3),
+               "injektsiya nuqtasi": f"{loc_label} parametri '{param}'"}
     try:
         from .explain import explain_dynamic, reason_text
         _, top = explain_dynamic(model, obs)
         details["sabab (eng ta'sirli belgilar)"] = reason_text(top)
     except Exception:  # noqa: BLE001
         pass
+    if v.get("dbms"):
+        details["DBMS (aniqlangan)"] = v["dbms"]
+    if v.get("waf"):
+        details["WAF/filtr"] = "⚠️ WAF yoki filtr aniqlandi (payload bloklangan bo'lishi mumkin)"
+    details["PoC (takrorlash)"] = _poc_curl(url, ep)
 
     if v["confirmed"]:
         names = ", ".join(n for n, _ in v["techniques"])
-        title = f"{TITLE_SQLI} — TASDIQLANGAN ({v['count']} usul)"
+        dbms = f" · DBMS: {v['dbms']}" if v.get("dbms") else ""
+        title = f"{TITLE_SQLI} — TASDIQLANGAN ({v['count']} usul){dbms}"
         details["tasdiqlash"] = f"✅ Tasdiqlandi ({names})" + ("" if ml_flag else "  [ML belgilamagan — tasdiqlash topdi]")
         details["tasdiqlash tafsiloti"] = [f"{n}: {d}" for n, d in v["techniques"]]
         conf = 0.99
@@ -130,7 +198,7 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
         details["tasdiqlash"] = "⚠️ ML shubha qildi, lekin deterministik texnikalar tasdiqlamadi"
         conf = ml_prob
 
-    finding = Finding("sqli", f"{url} [param={param}]",
+    finding = Finding("sqli", f"{url} [{loc_label}={param}]",
                       f"'{SQLI_TRUE}' vs '{SQLI_FALSE}' javoblari farqi / SQL xato belgilari",
                       conf, "Model 2 (Dinamik) + ko'p-texnikali tasdiqlash", details)
     finding.title = title
@@ -215,18 +283,89 @@ def discover_login(tgt, progress=None):
     return None
 
 
+FORM_RE = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.I | re.S)
+FORM_ATTR_RE = re.compile(r"""(action|method)\s*=\s*["']?([^"'\s>]+)""", re.I)
+
+
+def discover_params(tgt, progress=None, max_params=25):
+    """Sahifa formalari va havolalaridan sinaladigan parametrlarni avtomatik topadi.
+    SQLi uchun endpoint ro'yxatini qaytaradi: {type:sqli, path, param, where, method}."""
+    base = tgt.base_url + "/"
+    pages = ["/"]
+    found, seen = [], set()
+    try:
+        home = tgt.s.get(base, timeout=tgt.timeout, allow_redirects=True).text
+    except Exception:  # noqa: BLE001
+        return found
+    # bosh sahifadagi ichki havolalardan bir nechta sahifa
+    for href, _ in LINK_HREF_RE.findall(home)[:40]:
+        if href.startswith(("http://", "https://", "mailto:", "javascript:")):
+            continue
+        path = "/" + href.lstrip("/")
+        if "?" in href and path.split("?")[0] not in pages:
+            pages.append(path)
+
+    def add(path, param, where, method="GET"):
+        key = (path.split("?")[0], param, where)
+        if param and key not in seen and len(found) < max_params:
+            seen.add(key)
+            found.append({"type": "sqli", "path": path.split("?")[0], "param": param,
+                          "where": where, "method": method})
+
+    for page in pages[:12]:
+        try:
+            html = home if page == "/" else tgt.s.get(urljoin(base, page.lstrip("/")),
+                                                       timeout=tgt.timeout, allow_redirects=True).text
+        except Exception:  # noqa: BLE001
+            continue
+        # 1) URL query parametrlari (havolalardagi ?a=1&b=2)
+        for href, _ in LINK_HREF_RE.findall(html):
+            if "?" in href and not href.startswith(("http", "mailto:", "javascript:")):
+                u = urlparse("/" + href.lstrip("/"))
+                for p in parse_qs(u.query):
+                    add(u.path, p, "query")
+        if "?" in page:
+            u = urlparse(page)
+            for p in parse_qs(u.query):
+                add(u.path, p, "query")
+        # 2) formalar (action, method, input nomlari)
+        for form_attrs, fm in FORM_RE.findall(html):
+            attrs = {k.lower(): v for k, v in FORM_ATTR_RE.findall(form_attrs)}
+            action = attrs.get("action") or page
+            method = attrs.get("method", "get").upper()
+            where = "body" if method == "POST" else "query"
+            for inp in INPUT_RE.findall(fm):
+                a = _input_attrs(inp)
+                if a.get("type", "text").lower() in ("submit", "button", "password", "hidden", "checkbox", "radio", "file"):
+                    continue
+                if a.get("name"):
+                    add("/" + action.lstrip("/"), a["name"], where, method)
+    if progress and found:
+        progress(f"{len(found)} ta parametr avtomatik topildi")
+    return found
+
+
 def _auto_endpoints(tgt, res=None, progress=None):
-    """endpoints berilmagan bo'lsa — nishondan avtomatik tuzadi (login topish + umumiy guess'lar)."""
+    """endpoints berilmagan bo'lsa — nishondan avtomatik tuzadi (login + parametrlarni topish)."""
     eps = []
     login = discover_login(tgt, progress)
     if login:
         eps.append({"type": "auth", "path": login})
         if res is not None:
             res.log.append(f"login sahifasi avtomatik topildi: {login}")
-    else:
-        eps.append({"type": "auth", "path": "/login"})  # fallback
-    eps += [{"type": "sqli", "path": "/search", "param": "q"},
-            {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]}]
+    # formalar/havolalardan parametrlarni topish
+    params = discover_params(tgt, progress)
+    if params:
+        eps += params
+        if res is not None:
+            res.log.append(f"{len(params)} ta parametr avtomatik topildi: "
+                           + ", ".join(f"{e['path']}[{e['param']},{e['where']}]" for e in params[:8]))
+    # umumiy zaxira guess'lar
+    if not login:
+        eps.append({"type": "auth", "path": "/login"})
+    if not params:
+        eps.append({"type": "sqli", "path": "/search", "param": "q"})
+    eps.append({"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]})
     return eps
 
 
@@ -386,7 +525,7 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
         if progress:
             progress(f"tekshirilmoqda: {t} → {url}")
         if t == "sqli":
-            check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify, use_sqlmap=use_sqlmap)
+            check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify, use_sqlmap=use_sqlmap, ep=ep)
         elif t == "auth":
             check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"),
                                  model, classes, res, threshold, verify=verify, extra_creds=ep.get("creds"),

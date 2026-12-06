@@ -101,6 +101,18 @@ Jonli ilovalarga qarshi:
 
 ---
 
+### Dinamik SQLi — injektsiya nuqtalari, auto-discovery, DBMS/WAF, PoC
+- **Injektsiya nuqtalari:** URL (GET) parametridan tashqari **POST tana**, **JSON tana** maydoni
+  va **HTTP sarlavha** (Cookie, User-Agent, X-Forwarded-For va h.k.). Endpoint config'da:
+  `{"type":"sqli","path":"/api","param":"name","where":"json"}` (`where`: query|body|json|header).
+- **Parametrlarni avtomatik topish:** endpoint berilmasa, skaner bosh sahifa va havolalarni
+  o'qib, formalardagi input'lar va `?a=1` query parametrlarini o'zi topib skanerlaydi.
+- **DBMS fingerprint:** orqa baza turi (MySQL/PostgreSQL/SQLite/MSSQL/Oracle) xato matnidan aniqlanadi.
+- **WAF aniqlash:** payload bloklansa (403/406/429 yoki "mod_security/cloudflare/blocked") belgilanadi.
+- **PoC (takrorlash) curl:** har tasdiqlangan SQLi uchun tayyor `curl` buyrug'i hisobotда.
+- **Payload wordlist:** `wordlists/sqli_payloads.txt` — error-based tekshiruv bu payloadlar bilan
+  kengaytiriladi (faylni to'ldirib ko'paytirish mumkin).
+
 ### SQLi ko'p-texnikali tasdiqlash (confirmation)
 Dinamik skanда ML model (Model 2) shubha qilgач, zaiflik **to'rtta mustaqil, deterministik
 texnika** bilan qayta tekshiriladi va kamida bittasi tasdiqlasa **"SQL Injection — TASDIQLANGAN"**

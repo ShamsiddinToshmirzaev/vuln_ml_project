@@ -171,6 +171,35 @@ def t_benchmark():
         check("Benchmark", False, str(e))
 
 
+def t_nosqli():
+    print("\n[7] NoSQL injection (MongoDB) aniqlash")
+    app_path = os.path.join(ROOT, "..", "nosql_app", "app.py")
+    if not os.path.exists(app_path):
+        print("  (o'tkazib yuborildi: nosql_app topilmadi)")
+        return
+    proc = subprocess.Popen([sys.executable, "-I", app_path],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5058"
+        for _ in range(30):
+            try:
+                requests.post(base + "/api/login", json={"username": "x", "password": "y"}, timeout=1)
+                break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        eps = [{"type": "nosqli", "path": "/api/login", "param": "password", "user": "username", "where": "json"}]
+        res = scan_target(base, eps)
+        nq = [f for f in res.findings if f.vuln_type == "nosqli"]
+        check("NoSQL injection ($ne operator) aniqlandi", bool(nq),
+              nq[0].details.get("tasdiqlash", "") if nq else "topilmadi")
+    except Exception as e:  # noqa: BLE001
+        check("NoSQL injection", False, str(e))
+    finally:
+        proc.terminate()
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -181,6 +210,7 @@ def main():
     t_notify()
     t_watch()
     t_benchmark()
+    t_nosqli()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

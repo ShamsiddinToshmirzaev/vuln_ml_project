@@ -1,0 +1,3 @@
+[
+  {"type": "nosqli", "path": "/api/login", "param": "password", "user": "username", "where": "json"}
+]

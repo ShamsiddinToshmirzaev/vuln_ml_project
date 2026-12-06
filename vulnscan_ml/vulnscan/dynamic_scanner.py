@@ -447,6 +447,40 @@ def _emit_access_finding(res, vtype, location, evidence, prob, classes, ml_flag,
     res.findings.append(f)
 
 
+# --------------------------------------------------------------- NoSQL injection
+def check_nosqli(tgt: Target, url, ep, res: ScanResult):
+    """MongoDB operator injektsiyasini aniqlaydi (deterministik)."""
+    from .nosqli import verify_nosqli
+    try:
+        v = verify_nosqli(tgt, url, ep)
+    except Exception as e:  # noqa: BLE001
+        res.log.append(f"nosqli tekshiruv xatosi: {e}")
+        return
+    if not v["confirmed"]:
+        return
+    param = ep.get("param", ep.get("pass", "password"))
+    where = ep.get("where", "json")
+    names = ", ".join(n for n, _ in v["techniques"])
+    details = {"tasdiqlash": f"✅ Tasdiqlandi ({names})",
+               "tasdiqlash tafsiloti": [f"{n}: {d}" for n, d in v["techniques"]],
+               "injektsiya nuqtasi": f"{where} parametri '{param}'",
+               "PoC (takrorlash)": _poc_nosql(url, ep)}
+    f = Finding("nosqli", f"{url} [{where}={param}]",
+                f"MongoDB operator injektsiyasi (masalan {{'$ne': ...}})",
+                0.99, "NoSQL tekshiruv (operator/error)", details)
+    f.title = f"{TITLE_UZ['nosqli']} — TASDIQLANGAN ({v['count']} usul)"
+    res.findings.append(f)
+
+
+def _poc_nosql(url, ep):
+    import json as _j
+    param = ep.get("param", "password")
+    if ep.get("where", "json") == "json":
+        body = {ep.get("user", "username"): "admin", param: {"$ne": None}} if ep.get("user") else {param: {"$ne": None}}
+        return f"curl {url} -H 'Content-Type: application/json' -d '{_j.dumps(body)}'"
+    return f"curl '{url}' --data-urlencode '{param}[$ne]='"
+
+
 # --------------------------------------------------------------- IDOR
 def check_idor(tgt: Target, url, param, own_id, other_ids, model, classes, res: ScanResult, threshold, verify=True):
     try:
@@ -535,6 +569,8 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
                                  progress=progress)
         elif t == "idor":
             check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others", [2, 3, 4, 5]), model, classes, res, threshold, verify=verify)
+        elif t == "nosqli":
+            check_nosqli(tgt, url, ep, res)
         if on_finding:
             for f in res.findings[seen:]:
                 on_finding(f)

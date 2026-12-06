@@ -101,6 +101,17 @@ Jonli ilovalarga qarshi:
 
 ---
 
+### NoSQL Injection (MongoDB) — qo'shimcha sinf
+SQLi'dan tashqari **NoSQL injection** (CWE-943) ham aniqlanadi: MongoDB/Express ilovalarida
+foydalanuvchi kiritmasi operator obyekt (`$ne`, `$gt`, `$in`) sifatida qabul qilinsa, so'rov
+mantig'i buziladi (masalan autentifikatsiyani chetlab o'tish). Endpoint turi `nosqli`:
+```bash
+python cli.py dynamic http://127.0.0.1:5058 --authorize \
+  --endpoints nosql_app/endpoints.json
+```
+Tekshiruv: operator-injection (`$ne` vs `$eq` javob farqi, auth bypass) va error-based
+(Mongo/JS xatosi). Test-ilova: `nosql_app/`.
+
 ### Dinamik SQLi — injektsiya nuqtalari, auto-discovery, DBMS/WAF, PoC
 - **Injektsiya nuqtalari:** URL (GET) parametridan tashqari **POST tana**, **JSON tana** maydoni
   va **HTTP sarlavha** (Cookie, User-Agent, X-Forwarded-For va h.k.). Endpoint config'da:

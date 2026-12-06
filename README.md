@@ -14,6 +14,9 @@ Magistrlik dissertatsiyasi uchun ikki qism:
   ilova (admin/admin va h.k.), default-credential aniqlashni sinash uchun.
   Batafsil: [`default_creds_app/README.md`](default_creds_app/README.md).
 
+- **`nosql_app/`** — NoSQL injection (MongoDB, `$ne` operator) aniqlashni sinash uchun
+  ataylab zaif ilova. Batafsil: [`nosql_app/README.md`](nosql_app/README.md).
+
 - **`hardcoded_app/`** — kodga qattiq yozilgan maxfiy ma'lumotlar (CWE-798) turli fayl
   turlariga (Python, YAML, .env, JS, HTML izohlari, .pem) joylashtirilган ataylab zaif
   loyiha. Batafsil: [`hardcoded_app/README.md`](hardcoded_app/README.md).

@@ -17,6 +17,7 @@ SEVERITY = {
     "hardcoded_credential": "High",
     "default_credential": "Critical",
     "idor": "High",
+    "nosqli": "Critical",
 }
 
 CWE = {
@@ -24,6 +25,7 @@ CWE = {
     "hardcoded_credential": "CWE-798",
     "default_credential": "CWE-1392",
     "idor": "CWE-639",
+    "nosqli": "CWE-943",
 }
 
 TITLE_UZ = {
@@ -31,6 +33,7 @@ TITLE_UZ = {
     "hardcoded_credential": "Kodga qattiq yozilgan maxfiy ma'lumot (Hardcoded Credentials)",
     "default_credential": "Standart (default) login/parol",
     "idor": "IDOR (Insecure Direct Object Reference)",
+    "nosqli": "NoSQL Injection (MongoDB)",
 }
 
 RECOMMENDATION_UZ = {
@@ -42,4 +45,7 @@ RECOMMENDATION_UZ = {
                           "almashtirishni majburiy qiling, brute-force himoyasini yoqing.",
     "idor": "Har bir obyektga murojaatda server tomonida egalik/ruxsat tekshiruvini bajaring; "
             "ketma-ket ID o'rniga UUID ishlating.",
+    "nosqli": "Foydalanuvchi kiritmasini qat'iy turlashtiring (faqat satr kutilsa, obyekt/operator "
+              "qabul qilmang); so'rov operatorlarini ($ne, $gt, $where) filtrlang; mongo-sanitize "
+              "kabi vositalardan foydalaning.",
 }

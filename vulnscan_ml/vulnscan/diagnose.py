@@ -81,9 +81,35 @@ def diagnose(base_url, user=None, pw=None):
         print("    (login'ga oid inline JS topilmadi — tashqi bundle'da bo'lishi mumkin)")
 
     # 4) JS'dan topilgan hint'lar
-    eps, ufs, pfs = harvest_login_hints(tgt)
+    eps, ufs, pfs, extras = harvest_login_hints(tgt)
+
+    # 4b) Login so'rovi AYNAN qanday yuborilishini ko'rsatish — endpoint/loginForm atrofidagi
+    #     JS kodни (fetch tanasi, headerlar, action maydoni) chop etamiz
+    print("\n[4b] Login so'rovi kodi (endpoint/forma atrofidagi JS — tana/headerlarni ko'rsatadi):")
+    big = r.text + "\n".join(INLINE_JS_RE.findall(r.text))
+    anchors = list(dict.fromkeys([e.rsplit("/", 1)[-1] for e in (eps or [])]
+                                 + ["loginForm", "FormData", "auth.php", "fetch(", "XMLHttpRequest"]))
+    shown_ctx = 0
+    seen_spans = []
+    for anc in anchors:
+        start = 0
+        while shown_ctx < 4:
+            idx = big.find(anc, start)
+            if idx == -1:
+                break
+            a, b = max(0, idx - 300), min(len(big), idx + 420)
+            if not any(abs(a - s) < 200 for s in seen_spans):
+                seen_spans.append(a)
+                print(f"    «…{anc}…»: {_snip(big[a:b], 680)}")
+                shown_ctx += 1
+            start = idx + len(anc)
+        if shown_ctx >= 4:
+            break
+    if not shown_ctx:
+        print("    (kontekst topilmadi)")
     print(f"\n[4] JS/HTML'dan topilgan login endpointlar: {eps or '(yo`q)'}")
     print(f"    maydon nomlari — user={ufs or '(yo`q)'}  pass={pfs or '(yo`q)'}")
+    print(f"    tanadagi doimiy maydonlar (JS'dan) = {extras or '{}'}")
 
     # 5) Nomzod endpointlarni zondlash (dummy cred bilan)
     print("\n[5] Endpoint zondlash (noto'g'ri cred bilan — faqat mavjudligini tekshirish):")
@@ -96,14 +122,14 @@ def diagnose(base_url, user=None, pw=None):
         url = urljoin(tgt.base_url + "/", p.lstrip("/"))
         for enc in ("json", "form"):
             try:
-                rr, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz", uks, pks, enc)
+                rr, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz", uks, pks, enc, extras)
                 ct = rr.headers.get("content-type", "")
                 print(f"    {p:28} [{enc:4}] -> {rr.status_code}  {ct[:30]:30}  {_snip(rr.text,80)}")
             except Exception as e:  # noqa: BLE001
                 print(f"    {p:28} [{enc:4}] -> XATO: {e}")
 
     # 6) Auto-aniqlash natijasi
-    plan = discover_api_login(tgt, extra_paths=eps, user_keys=ufs, pass_keys=pfs)
+    plan = discover_api_login(tgt, extra_paths=eps, user_keys=ufs, pass_keys=pfs, extras=extras)
     print(f"\n[6] Avtomatik tanlangan API login: {plan or '(topilmadi)'}")
 
     # 7) To'g'ri cred bilan muvaffaqiyat imzosini ko'rish (ixtiyoriy)
@@ -111,11 +137,12 @@ def diagnose(base_url, user=None, pw=None):
         print(f"\n[7] TO'G'RI cred bilan bitta urinish (u={user}) — muvaffaqiyat imzosini ko'rish:")
         targets = []
         if plan:
-            targets.append((plan["path"], plan["enc"], plan["user_keys"], plan["pass_keys"]))
+            targets.append((plan["path"], plan["enc"], plan["user_keys"], plan["pass_keys"],
+                            plan.get("extras", {})))
         if has_pw:
-            targets.append(("(HTML forma)", "form-html", uks, pks))
+            targets.append(("(HTML forma)", "form-html", uks, pks, {}))
         # dummy vs real javobni solishtirish
-        for path, enc, u_keys, p_keys in targets:
+        for path, enc, u_keys, p_keys, ex in targets:
             if enc == "form-html":
                 from .dynamic_scanner import attempt_login
                 st = {}
@@ -123,8 +150,8 @@ def diagnose(base_url, user=None, pw=None):
                 good, _, _, _ = attempt_login(tgt, base_url + "/", user, pw, st)
             else:
                 url = urljoin(tgt.base_url + "/", path.lstrip("/"))
-                bad, _ = _login_attempt(tgt, url, "zz_x", "zz_y", u_keys, p_keys, enc)
-                good, _ = _login_attempt(tgt, url, user, pw, u_keys, p_keys, enc)
+                bad, _ = _login_attempt(tgt, url, "zz_x", "zz_y", u_keys, p_keys, enc, ex)
+                good, _ = _login_attempt(tgt, url, user, pw, u_keys, p_keys, enc, ex)
             print(f"    --- {path} [{enc}] ---")
             print(f"      NOTO'G'RI: status={bad.status_code}  len={len(bad.text)}  {_snip(bad.text,120)}")
             print(f"      TO'G'RI  : status={good.status_code}  len={len(good.text)}  {_snip(good.text,120)}")

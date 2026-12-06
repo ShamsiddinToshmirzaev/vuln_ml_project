@@ -67,11 +67,12 @@ JSON_FAIL_RE = re.compile(
 
 
 def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
-                   pass_keys=("password", "pass", "parol"), enc="json"):
+                   pass_keys=("password", "pass", "parol"), enc="json", extras=None):
     """Login urinishi — JSON yoki form-encoded, bir nechta ehtimoliy maydon nomi bilan.
+       extras — tanaga qo'shiladigan doimiy maydonlar (masalan {'action':'login'}), JS'dan olingan.
        AJAX sarlavhasi (X-Requested-With) qo'shiladi — ko'p PHP/JS login'lar shuni talab qiladi."""
     from .dynamic_scanner import AJAX_HEADERS
-    body = {}
+    body = dict(extras or {})
     for k in user_keys:
         body[k] = user
     for k in pass_keys:
@@ -88,12 +89,12 @@ def _json_login(tgt, url, user, pw, user_keys=("login", "username", "email", "us
 
 
 def verify_default_creds_json(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
-                              pass_keys=("password", "pass", "parol"), enc="json"):
+                              pass_keys=("password", "pass", "parol"), enc="json", extras=None):
     """API login'да (JSON yoki form) standart hisob ishlaydimi — mustaqil tekshiradi."""
     techniques = []
     try:
-        bad, _ = _login_attempt(tgt, url, _rand(), _rand(), user_keys, pass_keys, enc)
-        good, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc)
+        bad, _ = _login_attempt(tgt, url, _rand(), _rand(), user_keys, pass_keys, enc, extras)
+        good, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc, extras)
     except Exception:  # noqa: BLE001
         return {"confirmed": False, "techniques": [], "count": 0}
     gb, bb = good.text or "", bad.text or ""

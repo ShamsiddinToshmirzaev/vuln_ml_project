@@ -567,9 +567,50 @@ FETCH_URL_RE = re.compile(
 AJAX_HEADERS = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/plain, */*"}
 
 
+BODY_KV_RE = re.compile(r"""['"]?([A-Za-z_]\w{1,30})['"]?\s*:\s*(['"])([^'"]{1,40})\2""")
+APPEND_RE = re.compile(r"""\.append\(\s*(['"])([A-Za-z_]\w{1,30})\1\s*,\s*(['"])([^'"]{1,40})\3""")
+# login tanasidagi dinamik (user/parol) maydonlar — doimiy "extra" sifatida olinmaydi
+_DYNAMIC_KEYS = re.compile(r"(user|login|email|mail|phone|tel|account|uname|pass|pwd|parol|pword|"
+                           r"ident|token|csrf|xsrf|_token)", re.I)
+# header/fetch-opsiya bo'laklari — tana maydoni emas, chetlab o'tiladi
+_HEADER_KEYS = {"with", "type", "requested", "accept", "authorization", "content", "cache",
+                "mode", "credentials", "charset", "method", "redirect", "referrer", "x"}
+_HEADER_VALS = re.compile(r"(xmlhttprequest|application/|text/|multipart|bearer|no-cache|"
+                          r"same-origin|cors|utf-8|include|follow)", re.I)
+
+
+def _extract_body_extras(blob, endpoint):
+    """Login endpointiga yuborilган fetch/ajax TANASIDAGI doimiy (literal) maydonlarni ajratadi,
+       masalan action:'login', type:'auth'. Dinamik (user/parol) maydonlar chetlab o'tiladi."""
+    extras = {}
+    name = endpoint.rsplit("/", 1)[-1] or endpoint
+    pos = 0
+    for _ in range(4):
+        i = blob.find(name, pos)
+        if i == -1:
+            break
+        window = blob[i:i + 600]  # fetch opsiyalari odatda URL'dan keyin keladi
+
+        def _ok(k, v):
+            return (not _DYNAMIC_KEYS.search(k) and k.lower() not in _HEADER_KEYS
+                    and not _HEADER_VALS.search(v) and len(extras) < 6)
+
+        for m in BODY_KV_RE.finditer(window):
+            k, v = m.group(1), m.group(3)
+            if _ok(k, v):
+                extras.setdefault(k, v)
+        for m in APPEND_RE.finditer(window):
+            k, v = m.group(2), m.group(4)
+            if _ok(k, v):
+                extras.setdefault(k, v)
+        pos = i + len(name)
+    return extras
+
+
 def harvest_login_hints(tgt, progress=None, max_js=8):
-    """Bosh sahifa + JS bundle'larни o'qib, HAQIQIY login endpoint va maydon nomlarini
-       saytning O'Z kodidan topadi (taxmin emas). (endpointlar, user_keys, pass_keys) qaytaradi."""
+    """Bosh sahifa + JS bundle'larни o'qib, HAQIQIY login endpoint, maydon nomlari VA tanadagi
+       doimiy maydonlarni (masalan action:'login') saytning O'Z kodidan topadi (taxmin emas).
+       (endpointlar, user_keys, pass_keys, extras) qaytaradi."""
     try:
         r, _ = tgt.get(tgt.base_url + "/")
         html = r.text or ""
@@ -618,24 +659,33 @@ def harvest_login_hints(tgt, progress=None, max_js=8):
         (pfs if PW_FIELD_RE.search(f) else ufs).append(f)
     ufs = list(dict.fromkeys(ufs))[:6]
     pfs = list(dict.fromkeys(pfs))[:6]
-    if progress and (eps or ufs or pfs):
-        progress(f"JS'dan topildi: {len(eps)} endpoint, user={ufs[:3]} pass={pfs[:3]}")
-    return eps[:12], ufs, pfs
+    # login tanasidagi doimiy maydonlar (action:'login' kabi) — birinchi endpoint atrofidan
+    extras = {}
+    for e in eps[:3]:
+        extras.update(_extract_body_extras(blob, e))
+        if extras:
+            break
+    if progress and (eps or ufs or pfs or extras):
+        progress(f"JS'dan topildi: {len(eps)} endpoint, user={ufs[:3]} pass={pfs[:3]}"
+                 + (f", qo'shimcha maydonlar={extras}" if extras else ""))
+    return eps[:12], ufs, pfs, extras
 
 
-def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pass_keys=None):
+def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pass_keys=None, extras=None):
     """API login endpointini topadi (SPA/REST). Saytning JS'idan olingan yo'llar birinchi
        sinaladi, so'ng umumiy ro'yxat. JSON va form-encoded ikkalasi tekshiriladi.
-       {path, enc, user_keys, pass_keys} yoki None qaytaradi."""
+       extras — tanaga qo'shiladigan doimiy maydonlar (masalan action:'login').
+       {path, enc, user_keys, pass_keys, extras} yoki None qaytaradi."""
     from .access_verify import _login_attempt
     uks = list(dict.fromkeys((user_keys or []) + ["login", "username", "email", "user"]))
     pks = list(dict.fromkeys((pass_keys or []) + ["password", "pass", "parol"]))
     paths = list(dict.fromkeys((extra_paths or []) + JSON_LOGIN_PATHS))
+    extras = extras or {}
     for p in paths:
         url = urljoin(tgt.base_url + "/", p.lstrip("/"))
         for enc in ("json", "form"):
             try:
-                r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz", uks, pks, enc)
+                r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz", uks, pks, enc, extras)
             except Exception:  # noqa: BLE001
                 continue
             ct = r.headers.get("content-type", "").lower()
@@ -646,8 +696,9 @@ def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pas
                 if enc == "form" and not is_json and r.status_code not in (401, 403, 422, 302, 303):
                     continue
                 if progress:
-                    progress(f"API login topildi: {p} [{enc}] (status {r.status_code})")
-                return {"path": p, "enc": enc, "user_keys": uks, "pass_keys": pks}
+                    progress(f"API login topildi: {p} [{enc}] (status {r.status_code})"
+                             + (f" extras={extras}" if extras else ""))
+                return {"path": p, "enc": enc, "user_keys": uks, "pass_keys": pks, "extras": extras}
     return None
 
 
@@ -659,12 +710,13 @@ def check_default_creds_api(tgt: Target, plan, model, classes, res: ScanResult, 
     from .wordlists import build_candidates
     if isinstance(plan, str):
         plan = {"path": plan, "enc": "json", "user_keys": ["login", "username", "email", "user"],
-                "pass_keys": ["password", "pass", "parol"]}
+                "pass_keys": ["password", "pass", "parol"], "extras": {}}
     api_path, enc = plan["path"], plan.get("enc", "json")
-    uks, pks = plan["user_keys"], plan["pass_keys"]
+    uks, pks, extras = plan["user_keys"], plan["pass_keys"], plan.get("extras", {})
     url = urljoin(tgt.base_url + "/", api_path.lstrip("/"))
     creds = build_candidates(extra_creds, credlist, userlist, passlist, brute, max_attempts)
-    res.log.append(f"API default-cred [{enc}]: {len(creds)} nomzod sinaladi ({api_path})")
+    res.log.append(f"API default-cred [{enc}]: {len(creds)} nomzod sinaladi ({api_path})"
+                   + (f" + doimiy maydonlar {extras}" if extras else ""))
     classes_l = list(classes)
     tried = 0
     for u, p in creds:
@@ -672,13 +724,13 @@ def check_default_creds_api(tgt: Target, plan, model, classes, res: ScanResult, 
         if progress and tried % 25 == 0:
             progress(f"API default-cred urinish {tried}/{len(creds)} ...")
         try:
-            pr, _ = _login_attempt(tgt, url, u, p, uks, pks, enc)
+            pr, _ = _login_attempt(tgt, url, u, p, uks, pks, enc, extras)
         except requests.RequestException:
             continue
         if pr.status_code == 429 or LOCKOUT_RE.search(pr.text or ""):
             res.log.append(f"API default-cred: urinishlar cheklovi aniqlandi ({tried}), to'xtatildi")
             break
-        v = verify_default_creds_json(tgt, url, u, p, uks, pks, enc)
+        v = verify_default_creds_json(tgt, url, u, p, uks, pks, enc, extras)
         if v["confirmed"]:
             prob = [0.0] * len(classes_l)
             prob[classes_l.index("default_credential")] = 0.99
@@ -854,9 +906,9 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
     # SPA/REST ilovalar uchun API login — saytning JS'idan endpoint/maydonlarni topib,
     # JSON va form ikkalasini sinaymiz (HTML forma bo'lmasa ham ishlaydi — universal)
     if include_login:
-        hint_eps, hint_uf, hint_pf = harvest_login_hints(tgt, progress)
+        hint_eps, hint_uf, hint_pf, hint_extras = harvest_login_hints(tgt, progress)
         api_login = discover_api_login(tgt, progress, extra_paths=hint_eps,
-                                       user_keys=hint_uf, pass_keys=hint_pf)
+                                       user_keys=hint_uf, pass_keys=hint_pf, extras=hint_extras)
         if api_login:
             eps.append({"type": "auth", "mode": "json", "path": api_login["path"],
                         "api_plan": api_login})

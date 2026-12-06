@@ -625,6 +625,83 @@ def t_redirect_to_login():
             pass
 
 
+def t_queue_scanner():
+    """[17] Navbatli skaner: 2 ta lokal nishonni ketma-ket skanerlab tekshirish."""
+    import tempfile, requests
+    # ----- App 1: default creds (admin/admin) -----
+    app1_code = r"""
+from flask import Flask, request, jsonify
+app = Flask(__name__)
+@app.route("/")
+def idx():
+    return '''<html><body><form action="/login" method="POST">
+    <input name="username"><input name="password" type="password">
+    <button>Kirish</button></form></body></html>'''
+@app.route("/login", methods=["POST"])
+def login():
+    u = request.form.get("username","")
+    p = request.form.get("password","")
+    if u == "admin" and p == "admin":
+        return "Xush kelibsiz, admin!", 200
+    return "Noto'g'ri", 401
+if __name__=="__main__":
+    import sys; app.run(port=int(sys.argv[1]),debug=False)
+"""
+    # ----- App 2: no vulns (login always fails) -----
+    app2_code = r"""
+from flask import Flask, request
+app = Flask(__name__)
+@app.route("/")
+def idx():
+    return "<html><body><p>Oddiy sahifa</p></body></html>"
+if __name__=="__main__":
+    import sys; app.run(port=int(sys.argv[1]),debug=False)
+"""
+    p1 = free_port()
+    p2 = free_port()
+    f1 = tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False)
+    f1.write(app1_code); f1.close()
+    f2 = tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False)
+    f2.write(app2_code); f2.close()
+    proc1 = subprocess.Popen([sys.executable, f1.name, str(p1)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc2 = subprocess.Popen([sys.executable, f2.name, str(p2)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for port in (p1, p2):
+            base = f"http://127.0.0.1:{port}"
+            for _ in range(30):
+                try:
+                    requests.get(base, timeout=1); break
+                except requests.RequestException:
+                    time.sleep(0.3)
+        targets = [f"http://127.0.0.1:{p1}", f"http://127.0.0.1:{p2}"]
+        from vulnscan.queue_scanner import scan_queue
+        qr = scan_queue(targets, use_sqlmap=False, target_delay=0.5,
+                         progress=None)  # progress=None — silent
+        # Tekshiruv: 2 ta nishon skanerlangan
+        check("Queue: 2 ta nishon skanerlangan", qr.scanned == 2,
+              f"scanned={qr.scanned}")
+        # App1 da default_credential topilgan bo'lishi kerak
+        app1_vulns = [it for it in qr.items if str(p1) in it.target and it.findings_count > 0]
+        check("Queue: app1 da zaiflik topildi", bool(app1_vulns),
+              f"findings={app1_vulns[0].findings_count if app1_vulns else 0}")
+        # QueueResult to_json() ishlaydi
+        j = json.loads(qr.to_json())
+        check("Queue: JSON natija to'g'ri", j["total_targets"] == 2 and "items" in j,
+              f"targets={j['total_targets']}")
+    except Exception as e:  # noqa: BLE001
+        check("Queue scanner", False, str(e))
+    finally:
+        proc1.terminate()
+        proc2.terminate()
+        try:
+            os.unlink(f1.name)
+            os.unlink(f2.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -645,6 +722,7 @@ def main():
     t_query_param_formdata()
     t_root_login_redirect()
     t_redirect_to_login()
+    t_queue_scanner()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

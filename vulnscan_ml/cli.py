@@ -38,6 +38,40 @@ def _save(res, out):
     print(f"    hisobot saqlandi: {out}")
 
 
+def _save_queue_html(qr, path):
+    """Navbat natijasini HTML hisobot sifatida saqlaydi."""
+    from vulnscan.report import render_html
+    parts = [
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>",
+        "<title>VulnScan-ML — Navbatli skan natijasi</title>",
+        "<style>body{font-family:sans-serif;margin:2em;background:#f5f5f5}",
+        ".card{background:#fff;border-radius:8px;padding:1.5em;margin:1em 0;box-shadow:0 1px 3px rgba(0,0,0,.1)}",
+        ".ok{border-left:4px solid #2f7d32}.bad{border-left:4px solid #b3261e}",
+        ".err{border-left:4px solid #999}h1{color:#333}h2{color:#555}",
+        ".stat{font-size:1.2em;margin:.5em 0}.vuln{color:#b3261e;font-weight:bold}</style></head>",
+        "<body><h1>📋 VulnScan-ML — Navbatli skan</h1>",
+        f"<div class='card'><p class='stat'>Jami nishonlar: <b>{qr.total_targets}</b></p>",
+        f"<p class='stat'>Skanerlangan: <b>{qr.scanned}</b> | Xato: <b>{qr.failed}</b></p>",
+        f"<p class='stat'>Topilgan zaifliklar: <b class='vuln'>{qr.total_findings}</b></p>",
+        f"<p>Boshlangan: {qr.started} — Yakunlangan: {qr.finished}</p></div>",
+    ]
+    for it in qr.items:
+        cls = "err" if it.status == "error" else ("bad" if it.findings_count > 0 else "ok")
+        parts.append(f"<div class='card {cls}'><h2>{it.target}</h2>")
+        if it.status == "error":
+            parts.append(f"<p>❌ Xato: {it.error}</p>")
+        elif it.findings_count == 0:
+            parts.append("<p>✅ Zaiflik topilmadi</p>")
+        else:
+            parts.append(f"<p>⚠️ <b>{it.findings_count}</b> ta zaiflik topildi:</p><ul>")
+            for v in it.vulns_found:
+                parts.append(f"<li>[{v['severity']}] {v['title']} — <code>{v['location']}</code></li>")
+            parts.append("</ul>")
+        parts.append("</div>")
+    parts.append("</body></html>")
+    open(path, "w", encoding="utf-8").write("\n".join(parts))
+
+
 def _notify(res, args):
     from vulnscan.config import load_config, notify_settings
     from vulnscan.notifier import Notifier
@@ -117,6 +151,28 @@ def main():
     nt = sub.add_parser("notify-test", help="Sinov ogohlantirish yuborish (config/bayroqlar bo'yicha)")
     _add_notify_args(nt)
 
+    q = sub.add_parser("queue", help="Navbatli skan: IP/domen ro'yxatini ketma-ket skanerlab, zaiflik topilganda xabar yuboradi")
+    q.add_argument("targets_file", nargs="?", default=None,
+                   help="nishonlar fayli (har qator bitta URL/IP)")
+    q.add_argument("-t", "--target", action="append", default=[],
+                   help="nishon URL (bir nechta bo'lishi mumkin: -t url1 -t url2)")
+    q.add_argument("--threshold", type=float, default=0.6)
+    q.add_argument("--delay", type=float, default=0.0, help="so'rovlar orasidagi kechikish (s)")
+    q.add_argument("--target-delay", type=float, default=2.0,
+                   help="nishonlar orasidagi kutish (s, default 2)")
+    q.add_argument("--out", default="", help="hisobot fayli (json/html/pdf)")
+    q.add_argument("--authorize", action="store_true",
+                   help="nishon tizimlarni skanerlashga ruxsatim borligini tasdiqlayman")
+    q.add_argument("--no-verify", action="store_true")
+    q.add_argument("--no-sqlmap", action="store_true")
+    q.add_argument("--no-auto-auth", action="store_true")
+    q.add_argument("--brute", action="store_true")
+    q.add_argument("--max-attempts", type=int, default=500)
+    q.add_argument("--credlist", help="user:pass juftliklari fayli")
+    q.add_argument("--userlist", help="foydalanuvchilar wordlist fayli")
+    q.add_argument("--passlist", help="parollar wordlist fayli")
+    _add_notify_args(q)
+
     dg = sub.add_parser("diagnose", help="Login diagnostikasi: nishonda forma/endpoint/maydon/javoblarni ko'rsatadi "
                                          "(default-cred aniqlanmaganda sababni topish uchun)")
     dg.add_argument("url", help="nishon URL (masalan https://example.uz)")
@@ -160,6 +216,76 @@ def main():
             print("    " + summary.replace("\n", "\n    "))
         _save(res, a.out)
         _notify(res, a)
+    elif a.cmd == "queue":
+        if not a.authorize:
+            print("[!] Navbatli skanerlash faqat SIZGA TEGISHLI yoki yozma ruxsat berilgan "
+                  "tizimlarda ruxsat etiladi. Tasdiqlash uchun --authorize bayrog'ini qo'shing.")
+            sys.exit(2)
+        from vulnscan.queue_scanner import load_targets, scan_queue, queue_summary_text
+        from vulnscan.config import load_config, notify_settings
+        from vulnscan.notifier import Notifier
+        # Nishonlarni yig'ish
+        targets = list(a.target)  # -t bilan berilganlar
+        if a.targets_file:
+            targets.extend(load_targets(a.targets_file))
+        if not targets:
+            print("[!] Nishonlar ko'rsatilmagan. Fayl yoki -t argumentlarini bering.")
+            print("    Misol: python cli.py queue targets.txt --authorize")
+            print("    Misol: python cli.py queue -t https://site1.uz -t https://site2.uz --authorize")
+            sys.exit(2)
+        # Notifier sozlash
+        cfg, cfg_path = load_config(getattr(a, "config", None))
+        notifier = Notifier(webhook_url=a.notify_webhook, slack_url=a.notify_slack,
+                            telegram_token=a.telegram_token, telegram_chat_id=a.telegram_chat,
+                            min_severity=a.notify_min, config=notify_settings(cfg))
+        if notifier.configured:
+            print(f"[*] Ogohlantirish kanali sozlangan" +
+                  (f" (config: {cfg_path})" if cfg_path else ""))
+        else:
+            print("[!] Ogohlantirish kanali sozlanmagan — skan ishlaydi, lekin xabar yuborilmaydi.")
+            print("    Sozlash: --notify-slack / --telegram-token / vulnscan.config.json")
+        # Navbatli skanni ishga tushirish
+        qr = scan_queue(
+            targets,
+            threshold=a.threshold,
+            delay=a.delay,
+            verify=not a.no_verify,
+            use_sqlmap=not a.no_sqlmap,
+            brute=a.brute,
+            max_attempts=a.max_attempts,
+            credlist=a.credlist,
+            userlist=a.userlist,
+            passlist=a.passlist,
+            auto_auth=not a.no_auto_auth,
+            notifier=notifier,
+            progress=lambda m: print("   ", m),
+            target_delay=a.target_delay,
+        )
+        # Natijani saqlash
+        if a.out:
+            os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+            if a.out.endswith(".html"):
+                # Umumiy HTML hisobot (barcha nishonlar)
+                _save_queue_html(qr, a.out)
+            elif a.out.endswith(".json"):
+                open(a.out, "w", encoding="utf-8").write(qr.to_json())
+            else:
+                open(a.out, "w", encoding="utf-8").write(qr.to_json())
+            print(f"    hisobot saqlandi: {a.out}")
+        # Umumiy xulosa — Telegram/Slack
+        if notifier.configured and qr.total_findings > 0:
+            summary = queue_summary_text(qr)
+            print("\n    Umumiy xulosa yuborilmoqda ...")
+            try:
+                for channel, ok, info in notifier.send({
+                    "scan_type": "queue",
+                    "target": f"{qr.total_targets} ta nishon",
+                    "findings": [],
+                    "summary": {"total": qr.total_findings, "scanned": qr.scanned, "failed": qr.failed},
+                }):
+                    print(f"      [{'OK' if ok else 'XATO'}] {channel}: {info}")
+            except Exception as e:
+                print(f"      [XATO] umumiy xulosa yuborishda xato: {e}")
     elif a.cmd == "watch":
         from vulnscan.config import load_config
         from vulnscan.watcher import watch

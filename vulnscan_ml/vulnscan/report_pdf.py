@@ -88,8 +88,10 @@ def render_pdf(result: dict) -> bytes:
         data = [[Paragraph(f"<b>{_esc(k)}</b>", small), Paragraph(_esc(v), mono if ("Joylashuv" in k or "sabab" in k or "PoC" in k) else small)] for k, v in rows]
         if f.get("evidence"):
             data.append([Paragraph("<b>Dalil</b>", small), Paragraph(_esc(f["evidence"])[:300], mono)])
-        if det.get("PoC (takrorlash)"):
-            data.append([Paragraph("<b>PoC</b>", small), Paragraph(_esc(det["PoC (takrorlash)"]), mono)])
+        for pk, plabel in [("PoC (curl)", "PoC (curl)"), ("Tekshirish (sqlmap)", "sqlmap"),
+                           ("PoC (takrorlash)", "PoC")]:
+            if det.get(pk):
+                data.append([Paragraph(f"<b>{plabel}</b>", small), Paragraph(_esc(det[pk]), mono)])
         if f.get("recommendation"):
             data.append([Paragraph("<b>Tavsiya</b>", small), Paragraph(_esc(f["recommendation"]), small)])
         t = Table(data, colWidths=[32 * mm, 128 * mm])

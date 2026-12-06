@@ -134,6 +134,23 @@ def _poc_curl(url, ep, payload="1' OR '1'='1' -- "):
     return f"curl {shlex.quote(url)}"
 
 
+def _sqlmap_cmd(url, ep):
+    """Tasdiqlashni mustaqil o'tkazish uchun tayyor sqlmap buyrug'i (injektsiya nuqtasiga mos)."""
+    import shlex
+    where = ep.get("where", "query")
+    param = ep.get("param", "id")
+    base = "sqlmap --batch --level=1 --risk=1"
+    if where == "query":
+        return f"{base} -u {shlex.quote(url + ('&' if '?' in url else '?') + param + '=1')} -p {shlex.quote(param)}"
+    if where == "body":
+        return f"{base} -u {shlex.quote(url)} --data {shlex.quote(param + '=1')} -p {shlex.quote(param)}"
+    if where == "json":
+        return f"{base} -u {shlex.quote(url)} --data {shlex.quote('{\"' + param + '\":\"1*\"}')}"
+    if where == "header":
+        return f"{base} -u {shlex.quote(url)} --headers {shlex.quote(param + ': 1*')}"
+    return f"{base} -u {shlex.quote(url)}"
+
+
 # --------------------------------------------------------------- SQLi
 def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold,
                verify=True, use_sqlmap=False, ep=None):
@@ -184,7 +201,8 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
         details["DBMS (aniqlangan)"] = v["dbms"]
     if v.get("waf"):
         details["WAF/filtr"] = "⚠️ WAF yoki filtr aniqlandi (payload bloklangan bo'lishi mumkin)"
-    details["PoC (takrorlash)"] = _poc_curl(url, ep)
+    details["PoC (curl)"] = _poc_curl(url, ep)
+    details["Tekshirish (sqlmap)"] = _sqlmap_cmd(url, ep)
 
     if v["confirmed"]:
         names = ", ".join(n for n, _ in v["techniques"])

@@ -18,6 +18,10 @@ def _print(res):
         print("    [+] zaiflik topilmadi.")
     for i, f in enumerate(res.findings, 1):
         print(f"    {i}. [{f.severity}] {f.title} ({f.cwe}) — {f.location}  ishonch={f.confidence*100:.0f}%")
+        d = f.details or {}
+        for key in ("PoC (curl)", "Tekshirish (sqlmap)"):
+            if d.get(key):
+                print(f"         {key}: {d[key]}")
 
 
 def _save(res, out):

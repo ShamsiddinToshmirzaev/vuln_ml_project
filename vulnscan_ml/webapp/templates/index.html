@@ -221,12 +221,26 @@ function openModal(f){
   const confDet=(f.details&&f.details["tasdiqlash tafsiloti"])||[];
   const confHtml=conf?`<p style="background:#132b1a;border:1px solid #1f6b36;border-radius:8px;padding:8px 10px">
      <b>Tasdiqlash:</b> ${esc(conf)}${confDet.length?("<br>"+confDet.map(d=>"• "+esc(d)).join("<br>")):""}</p>`:"";
+  // Mustaqil tekshirish buyruqlari (curl / sqlmap)
+  function cmdBox(label,cmd){
+    if(!cmd) return "";
+    const id="cmd"+Math.random().toString(36).slice(2,8);
+    return `<div style="margin-top:8px"><b>${label}:</b>
+      <div style="display:flex;gap:6px;align-items:flex-start;margin-top:3px">
+      <code id="${id}" class="mono" style="flex:1;background:#0b111b;border:1px solid var(--line);border-radius:6px;padding:7px 9px;display:block;white-space:pre-wrap">${esc(cmd)}</code>
+      <button type="button" class="ghost" style="margin:0;padding:6px 10px" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('${id}').textContent)">📋</button>
+      </div></div>`;
+  }
+  const poc=(f.details&&f.details["PoC (curl)"])||"";
+  const smap=(f.details&&f.details["Tekshirish (sqlmap)"])||"";
   document.getElementById("mBody").innerHTML=
     `<div class="muted" style="font-size:12px">${esc(f.cwe)} · ${esc(f.model)}</div>
      <p><b>Joylashuv:</b> <span class="mono">${esc(f.location)}</span></p>
      ${confHtml}
      <p><b>Dalil:</b><br><span class="mono" style="font-size:12px">${esc(f.evidence)}</span></p>
      <p><b>🔍 Nega belgilandi:</b><br><span class="mono" style="font-size:12px">${esc(reason)}</span></p>
+     ${cmdBox("🧪 Mustaqil tekshirish — curl", poc)}
+     ${cmdBox("🛠️ Mustaqil tekshirish — sqlmap", smap)}
      ${probHtml?("<b>Ehtimolliklar:</b>"+probHtml):""}
      <p style="margin-top:10px"><b>💡 Tavsiya:</b><br>${esc(f.recommendation)}</p>`;
   document.getElementById("modal").style.display="flex";

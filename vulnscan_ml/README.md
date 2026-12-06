@@ -116,8 +116,12 @@ Tekshiruv: operator-injection (`$ne` vs `$eq` javob farqi, auth bypass) va error
 - **Injektsiya nuqtalari:** URL (GET) parametridan tashqari **POST tana**, **JSON tana** maydoni
   va **HTTP sarlavha** (Cookie, User-Agent, X-Forwarded-For va h.k.). Endpoint config'da:
   `{"type":"sqli","path":"/api","param":"name","where":"json"}` (`where`: query|body|json|header).
-- **Parametrlarni avtomatik topish:** endpoint berilmasa, skaner bosh sahifa va havolalarni
-  o'qib, formalardagi input'lar va `?a=1` query parametrlarini o'zi topib skanerlaydi.
+- **Rekursiv crawl (parametrlarni avtomatik topish):** endpoint berilmasa, skaner saytни
+  **bir necha qavat (BFS, depth=2)** kezib, ichki sahifalardagi formalar va `?a=1` query
+  parametrlarini ham topadi (bosh sahifadagina emas).
+- **Butun-sayt sqlmap crawl:** har dinamik skan natijasiga tayyor `sqlmap --crawl=2 --forms`
+  buyrug'i qo'shiladi (mustaqil chuqur tekshirish uchun). CLI'da `--sqlmap-crawl [DEPTH]` bilan
+  skaner uni o'zi ishga tushiradi (sekin).
 - **DBMS fingerprint:** orqa baza turi (MySQL/PostgreSQL/SQLite/MSSQL/Oracle) xato matnidan aniqlanadi.
 - **WAF aniqlash:** payload bloklansa (403/406/429 yoki "mod_security/cloudflare/blocked") belgilanadi.
 - **PoC (takrorlash) curl:** har tasdiqlangan SQLi uchun tayyor `curl` buyrug'i hisobotда.

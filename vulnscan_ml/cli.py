@@ -87,6 +87,8 @@ def main():
                    help="ko'p-texnikali tasdiqlashni o'chirish (faqat ML)")
     d.add_argument("--no-sqlmap", action="store_true",
                    help="SQLi ni sqlmap bilan tasdiqlashni o'chirish (default: yoqilgan, sekinroq)")
+    d.add_argument("--sqlmap-crawl", type=int, metavar="DEPTH", nargs="?", const=2, default=None,
+                   help="Butun saytni sqlmap --crawl bilan kezib chuqur tekshirish (DEPTH, default 2; sekin)")
     d.add_argument("--brute", action="store_true",
                    help="default-cred uchun wordlist bo'yicha (cheklangan) brute-force yoqish")
     d.add_argument("--max-attempts", type=int, default=500, help="brute-force urinishlar chegarasi (default 500)")
@@ -127,6 +129,14 @@ def main():
                           credlist=a.credlist, userlist=a.userlist, passlist=a.passlist,
                           progress=lambda m: print("   ", m))
         _print(res)
+        _crawl_cmd = res.stats.get("sqlmap_crawl_buyrug'i")
+        if _crawl_cmd:
+            print("\n    [i] Butun saytni chuqur tekshirish (sqlmap crawl):\n        " + _crawl_cmd)
+        if a.sqlmap_crawl is not None:
+            from vulnscan.dynamic_scanner import run_sqlmap_crawl
+            print(f"\n[=] sqlmap --crawl={a.sqlmap_crawl} ishga tushirilmoqda (sekin bo'lishi mumkin) ...")
+            ok, summary = run_sqlmap_crawl(a.url, a.sqlmap_crawl)
+            print("    " + summary.replace("\n", "\n    "))
         _save(res, a.out)
         _notify(res, a)
     elif a.cmd == "watch":

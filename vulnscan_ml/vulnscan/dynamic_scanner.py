@@ -151,6 +151,30 @@ def _sqlmap_cmd(url, ep):
     return f"{base} -u {shlex.quote(url)}"
 
 
+def sqlmap_crawl_cmd(base_url, depth=2):
+    """Butun saytni sqlmap bilan kezib (spider) tekshirish buyrug'i — chuqur, mustaqil tasdiqlash."""
+    import shlex
+    return (f"sqlmap -u {shlex.quote(base_url)} --crawl={depth} --forms --batch "
+            f"--level=1 --risk=1 --random-agent")
+
+
+def run_sqlmap_crawl(base_url, depth=2, timeout=600):
+    """sqlmap --crawl ni ishga tushiradi (sekin). Natija: (ok, qisqa_xulosa)."""
+    import shutil
+    import subprocess
+    if not shutil.which("sqlmap"):
+        return False, "sqlmap o'rnatilmagan (pip install sqlmap)"
+    cmd = ["sqlmap", "-u", base_url, f"--crawl={depth}", "--forms", "--batch",
+           "--level=1", "--risk=1", "--random-agent"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (subprocess.SubprocessError, OSError) as e:
+        return False, f"sqlmap xatosi: {e}"
+    vuln_lines = [ln.strip() for ln in out.splitlines()
+                  if ("is vulnerable" in ln or "Parameter:" in ln or "back-end DBMS" in ln)]
+    return (bool(vuln_lines), "\n".join(vuln_lines) if vuln_lines else "sqlmap crawl: zaiflik topilmadi")
+
+
 # --------------------------------------------------------------- SQLi
 def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, threshold,
                verify=True, use_sqlmap=False, ep=None):
@@ -305,23 +329,24 @@ FORM_RE = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.I | re.S)
 FORM_ATTR_RE = re.compile(r"""(action|method)\s*=\s*["']?([^"'\s>]+)""", re.I)
 
 
-def discover_params(tgt, progress=None, max_params=25):
-    """Sahifa formalari va havolalaridan sinaladigan parametrlarni avtomatik topadi.
+def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40):
+    """Saytni REKURSIV (BFS, bir necha qavat) kezib, formalar va havolalardagi parametrlarni topadi.
     SQLi uchun endpoint ro'yxatini qaytaradi: {type:sqli, path, param, where, method}."""
+    from collections import deque
     base = tgt.base_url + "/"
-    pages = ["/"]
+    base_host = urlparse(tgt.base_url).netloc
     found, seen = [], set()
-    try:
-        home = tgt.s.get(base, timeout=tgt.timeout, allow_redirects=True).text
-    except Exception:  # noqa: BLE001
-        return found
-    # bosh sahifadagi ichki havolalardan bir nechta sahifa
-    for href, _ in LINK_HREF_RE.findall(home)[:40]:
-        if href.startswith(("http://", "https://", "mailto:", "javascript:")):
-            continue
-        path = "/" + href.lstrip("/")
-        if "?" in href and path.split("?")[0] not in pages:
-            pages.append(path)
+    visited = set()
+    queue = deque([("/", 0)])
+
+    def internal(href):
+        if not href or href.startswith(("mailto:", "javascript:", "tel:", "#", "data:")):
+            return None
+        if href.startswith(("http://", "https://")):
+            if urlparse(href).netloc != base_host:
+                return None
+            return href
+        return urljoin(base, href.lstrip("/"))
 
     def add(path, param, where, method="GET"):
         key = (path.split("?")[0], param, where)
@@ -330,26 +355,39 @@ def discover_params(tgt, progress=None, max_params=25):
             found.append({"type": "sqli", "path": path.split("?")[0], "param": param,
                           "where": where, "method": method})
 
-    for page in pages[:12]:
+    pages_crawled = 0
+    while queue and pages_crawled < max_pages:
+        url, d = queue.popleft()
+        norm = url.split("#")[0]
+        if norm in visited:
+            continue
+        visited.add(norm)
         try:
-            html = home if page == "/" else tgt.s.get(urljoin(base, page.lstrip("/")),
-                                                       timeout=tgt.timeout, allow_redirects=True).text
+            resp = tgt.s.get(urljoin(base, norm.lstrip("/")) if not norm.startswith("http") else norm,
+                             timeout=tgt.timeout, allow_redirects=True)
+            html = resp.text
         except Exception:  # noqa: BLE001
             continue
-        # 1) URL query parametrlari (havolalardagi ?a=1&b=2)
+        pages_crawled += 1
+        # joriy URL query parametrlari
+        qu = urlparse(norm)
+        for p in parse_qs(qu.query):
+            add(qu.path, p, "query")
+        # havolalar: parametrlarni yig'ish + keyingi qavatга qo'shish
         for href, _ in LINK_HREF_RE.findall(html):
-            if "?" in href and not href.startswith(("http", "mailto:", "javascript:")):
-                u = urlparse("/" + href.lstrip("/"))
-                for p in parse_qs(u.query):
-                    add(u.path, p, "query")
-        if "?" in page:
-            u = urlparse(page)
+            full = internal(href)
+            if not full:
+                continue
+            u = urlparse(full)
             for p in parse_qs(u.query):
                 add(u.path, p, "query")
-        # 2) formalar (action, method, input nomlari)
+            nxt = u.path + (("?" + u.query) if u.query else "")
+            if d < depth and (u.path or "/") not in {urlparse(v).path for v in visited}:
+                queue.append((nxt or "/", d + 1))
+        # formalar
         for form_attrs, fm in FORM_RE.findall(html):
             attrs = {k.lower(): v for k, v in FORM_ATTR_RE.findall(form_attrs)}
-            action = attrs.get("action") or page
+            action = attrs.get("action") or qu.path or "/"
             method = attrs.get("method", "get").upper()
             where = "body" if method == "POST" else "query"
             for inp in INPUT_RE.findall(fm):
@@ -359,7 +397,7 @@ def discover_params(tgt, progress=None, max_params=25):
                 if a.get("name"):
                     add("/" + action.lstrip("/"), a["name"], where, method)
     if progress and found:
-        progress(f"{len(found)} ta parametr avtomatik topildi")
+        progress(f"{len(found)} ta parametr {pages_crawled} sahifadan topildi (crawl depth={depth})")
     return found
 
 
@@ -594,5 +632,8 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
                 on_finding(f)
         seen = len(res.findings)
     res.stats = {"endpointlar": len(endpoints), "chegara": threshold}
+    # Chuqur mustaqil tekshirish uchun butun-sayt sqlmap buyrug'i
+    if any(e.get("type") == "sqli" for e in endpoints):
+        res.stats["sqlmap_crawl_buyrug'i"] = sqlmap_crawl_cmd(base_url)
     res.finish()
     return res

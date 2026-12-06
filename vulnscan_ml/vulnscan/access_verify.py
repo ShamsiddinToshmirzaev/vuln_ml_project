@@ -4,6 +4,7 @@ SQLi'dagi kabi, ML model shubha qilgач, zaiflik mustaqil, aniq tekshiruvlar bi
 qayta tasdiqlanadi. Hech narsa o'zgartirmaydi — faqat so'rov yuborib, javoblarni solishtiradi.
 """
 import random
+import re
 import string
 from difflib import SequenceMatcher
 
@@ -52,29 +53,78 @@ def verify_default_creds(tgt, login_url, user_field, pass_field, user, pw):
 
 
 # ---------------------------------------------------------------- IDOR
-def verify_idor(tgt, url, param, own, other):
-    """Boshqa foydalanuvchi obyekti ruxsatsiz ochiladimi — mustaqil tekshiradi."""
-    from .dynamic_scanner import _set_param
+# Maxfiy (shaxsiy) ma'lumot belgilari — begona obyektda topilsa IDOR ehtimoli yuqori
+SENSITIVE_RE = re.compile(
+    r"([\w.+-]+@[\w-]+\.[\w.-]+"                      # email
+    r"|\b(?:\+?\d[\s-]?){9,13}\d\b"                    # telefon
+    r"|\b\d{3}-\d{2}-\d{4}\b"                          # SSN
+    r"|\b(?:\d[ -]?){13,16}\b"                         # karta raqami
+    r"|\"?(?:balance|amount|salary|ssn|token|api[_-]?key|secret|password|"
+    r"credit_?card|iban|phone|address|email)\"?\s*[:=])", re.I)
+# Egalik maydonlari — own va other'da QIYMATI farq qilsa, obyekt foydalanuvchiga bog'liq
+OWNER_FIELD_RE = re.compile(
+    r"\"?(username|user_?id|owner|email|account|name|full_?name|login)\"?\s*[:=]\s*\"?([\w.@+-]+)", re.I)
+
+
+def _owner_values(text):
+    return {k.lower(): v for k, v in OWNER_FIELD_RE.findall(text or "")}
+
+
+def verify_idor(fetch, own, other, unauth_fetch=None, missing_id="99999999", authed=False):
+    """Boshqa foydalanuvchi obyekti ruxsatsiz ochiladimi — mustaqil, injeksiya nuqtasidan
+       mustaqil tekshiradi. fetch(value)->Response (query/path/body/json/header orqali).
+       unauth_fetch — sessiyasiz (anonim) so'rov; broken-access tekshiruvi uchun."""
     techniques = []
-    try:
-        own_r, _ = tgt.get(_set_param(url, param, str(own)))
-        other_r, _ = tgt.get(_set_param(url, param, str(other)))
-        missing_r, _ = tgt.get(_set_param(url, param, "99999999"))
-    except Exception:  # noqa: BLE001
-        return {"confirmed": False, "techniques": []}
+    own_r = fetch(own)
+    other_r = fetch(other)
+    missing_r = fetch(missing_id)
+    if other_r is None or own_r is None:
+        return {"confirmed": False, "techniques": [], "count": 0}
 
-    ob, xb, mb = own_r.text, other_r.text, missing_r.text
+    ob = own_r.text or ""
+    xb = other_r.text or ""
+    mb = (missing_r.text or "") if missing_r is not None else ""
 
-    # 1) Boshqa ID 200 qaytaradi va mazmuni o'zinikidan FARQ qiladi (boshqa obyekt ko'rindi)
-    foreign = (other_r.status_code == 200 and _sim(xb, ob) < 0.97 and len(xb) > 0.5 * max(len(ob), 1))
+    # 1) Begona obyekt: id={other} 200 va mazmuni o'zinikidan FARQ qiladi
+    foreign = (other_r.status_code == 200 and _sim(xb, ob) < 0.97 and len(xb) > 0.4 * max(len(ob), 1))
     if foreign:
-        techniques.append(("begona-obyekt", f"id={other} 200 qaytdi, o'zinikidan farqli (o'xshashlik={_sim(xb, ob):.2f})"))
-    # 2) Ruxsat rad etilmagan (403/forbidden/denied emas)
+        techniques.append(("begona-obyekt",
+                           f"id={other} 200 qaytdi, o'zinikidan farqli (o'xshashlik={_sim(xb, ob):.2f})"))
+    # 2) Ruxsat rad etilmagan (403/denied emas)
     if other_r.status_code == 200 and not FAIL_RE.search(xb):
         techniques.append(("rad-etilmagan", "ruxsat tekshiruvi yo'q (403/denied emas)"))
-    # 3) "Topilmadi" javobidan farq qiladi (haqiqiy ma'lumot, bo'sh/404 emas)
-    if other_r.status_code == 200 and _sim(xb, mb) < 0.9:
+    # 3) Mavjud-emas ID javobidan farq qiladi (haqiqiy obyekt, bo'sh/404 emas)
+    if other_r.status_code == 200 and missing_r is not None and _sim(xb, mb) < 0.9:
         techniques.append(("haqiqiy-ma'lumot", "mavjud-emas ID javobidan farqli (real obyekt)"))
+    # 4) Maxfiy ma'lumot: begona obyektda shaxsiy ma'lumot bor VA u O'ZINIKIDA YO'Q
+    #    (public footer'dagi doimiy email har ikkala sahifada bo'ladi -> IDOR emas)
+    sens = None
+    for mm in SENSITIVE_RE.finditer(xb):
+        if mm.group(0) not in ob:
+            sens = mm.group(0)
+            break
+    if other_r.status_code == 200 and sens:
+        techniques.append(("maxfiy-maydon", f"begona obyektda o'zinikida yo'q shaxsiy ma'lumot: '{sens[:40]}'"))
+    # 5) Egalik farqi: own va other'da egalik maydoni bor, ammo QIYMATI boshqa
+    ov, xv = _owner_values(ob), _owner_values(xb)
+    diff_keys = [k for k in ov if k in xv and ov[k] != xv[k]]
+    if other_r.status_code == 200 and diff_keys:
+        k = diff_keys[0]
+        techniques.append(("egalik-farqi", f"'{k}': o'zimizники='{ov[k]}' ≠ begona='{xv[k]}' (obyekt foydalanuvchiга tegishli)"))
+    # 6) Autentifikatsiyasiz kirish (broken access control): obyekt SESSIYA bilan ochilgan,
+    #    ammo anonim (sessiyasiz) ham ochiladi. Faqat autentifikatsiyali skanda ma'noga ega —
+    #    public saytда hamma narsa anonim ochiladi, bu IDOR emas.
+    if authed and unauth_fetch is not None:
+        ur = unauth_fetch(other)
+        if ur is not None and ur.status_code == 200 and not FAIL_RE.search(ur.text or "") \
+                and _sim(ur.text or "", xb) > 0.85:
+            techniques.append(("autentifikatsiyasiz-kirish",
+                               "obyekt sessiyasiz (anonim) ham ochildi — buzilgan kirish nazorati"))
 
-    confirmed = foreign and len(techniques) >= 2
+    # Tasdiq: obyekt ochildi (rad etilmagan) VA kamida bitta KUCHLI dalil bor:
+    # egalik-farqi / maxfiy-maydon / autentifikatsiyasiz-kirish. Bu public sahifalarда
+    # (egalik/maxfiy belgisiz) noto'g'ri ishoratni kamaytiradi.
+    other_ok = other_r.status_code == 200 and not FAIL_RE.search(xb)
+    strong = {t[0] for t in techniques} & {"egalik-farqi", "maxfiy-maydon", "autentifikatsiyasiz-kirish"}
+    confirmed = other_ok and bool(strong)
     return {"confirmed": confirmed, "techniques": techniques, "count": len(techniques)}

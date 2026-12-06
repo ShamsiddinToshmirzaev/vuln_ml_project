@@ -140,6 +140,54 @@ def _set_param(url, name, value):
     return u._replace(query=urlencode(q, doseq=True)).geturl()
 
 
+def _set_path_id(url, old_id, new_id):
+    """URL yo'lidagi old_id segmentini new_id ga almashtiradi (/users/5 -> /users/6)."""
+    u = urlparse(url)
+    segs = u.path.split("/")
+    old_s = str(old_id)
+    for i in range(len(segs) - 1, -1, -1):
+        if segs[i] == old_s:
+            segs[i] = str(new_id)
+            return u._replace(path="/".join(segs)).geturl()
+    # old_id topilmasa — oxirgi son segmentni almashtiramiz
+    for i in range(len(segs) - 1, -1, -1):
+        if segs[i].isdigit():
+            segs[i] = str(new_id)
+            return u._replace(path="/".join(segs)).geturl()
+    return url
+
+
+def build_idor_fetch(tgt, url, ep, own_id):
+    """IDOR uchun: berilgan id qiymati bilan to'liq javob (Response) qaytaruvchi funksiya.
+       where: query (default) | path | body | json | header."""
+    where = ep.get("where", "query")
+    param = ep.get("param", "id")
+    base_params = dict(ep.get("params", {}))
+    base_headers = dict(ep.get("headers", {}))
+    method = ep.get("method", "GET").upper()
+
+    def fetch(value):
+        try:
+            if where == "path":
+                r, _ = tgt.send(method, _set_path_id(url, own_id, value), headers=base_headers or None)
+            elif where == "body":
+                data = dict(base_params); data[param] = value
+                r, _ = tgt.send("POST", url, data=data, headers=base_headers or None)
+            elif where == "json":
+                js = dict(base_params); js[param] = value
+                r, _ = tgt.send("POST", url, json=js, headers=base_headers or None)
+            elif where == "header":
+                headers = dict(base_headers); headers[param] = str(value)
+                r, _ = tgt.send(method, url, headers=headers)
+            else:
+                r, _ = tgt.send(method, _set_param(url, param, str(value)), headers=base_headers or None)
+            return r
+        except Exception:  # noqa: BLE001
+            return None
+
+    return fetch
+
+
 def _had_new_cookie(resp):
     return bool(resp.cookies) or "set-cookie" in {k.lower() for k in resp.headers}
 
@@ -399,14 +447,41 @@ FORM_RE = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.I | re.S)
 FORM_ATTR_RE = re.compile(r"""(action|method)\s*=\s*["']?([^"'\s>]+)""", re.I)
 
 
-def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40, seeds=None):
+ID_PARAM_RE = re.compile(r"(^id$|_id$|^id_|uid|user|account|order|invoice|doc|file|num|pid|oid|key|ref)", re.I)
+ID_PATH_RE = re.compile(r"/(users?|accounts?|orders?|invoices?|profiles?|documents?|files?|items?|"
+                        r"records?|customers?|api)/(\d{1,9})(/|$)", re.I)
+
+
+def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40, seeds=None, idor_out=None):
     """Saytni REKURSIV (BFS, bir necha qavat) kezib, formalar va havolalardagi parametrlarni topadi.
     SQLi uchun endpoint ro'yxatini qaytaradi: {type:sqli, path, param, where, method}.
-    seeds — qo'shimcha boshlang'ich URL'lar (masalan login'dan keyingi /dashboard)."""
+    seeds — qo'shimcha boshlang'ich URL'lar (masalan login'dan keyingi /dashboard).
+    idor_out — berilsa, shu crawl davomida IDOR nomzodlari (son id/yo'l segmenti) qo'shiladi."""
     from collections import deque
     base = tgt.base_url + "/"
     base_host = urlparse(tgt.base_url).netloc
     found, seen = [], set()
+    idor_seen = set()
+
+    def add_idor(path, param, where, own):
+        if idor_out is None:
+            return
+        key = (path.split("?")[0], param, where)
+        if key in idor_seen:
+            return
+        idor_seen.add(key)
+        idor_out.append({"type": "idor", "path": path.split("?")[0], "param": param,
+                         "where": where, "own": own})
+
+    def scan_url_for_idor(u):
+        # son qiymatli query id'lari
+        for p, vals in parse_qs(u.query).items():
+            if ID_PARAM_RE.search(p) and vals and str(vals[0]).isdigit():
+                add_idor(u.path, p, "query", int(vals[0]))
+        # yo'ldagi son segmentlar (/users/5, /orders/1001)
+        m = ID_PATH_RE.search(u.path or "")
+        if m:
+            add_idor(u.path, "id", "path", int(m.group(2)))
     visited = set()
     queue = deque([("/", 0)])
     for s in (seeds or []):
@@ -461,6 +536,7 @@ def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40, se
         qu = urlparse(norm)
         for p in parse_qs(qu.query):
             add(qu.path, p, "query")
+        scan_url_for_idor(qu)
         # havolalar: parametrlarni yig'ish + keyingi qavatга qo'shish
         for href, _ in LINK_HREF_RE.findall(html):
             full = internal(href)
@@ -469,6 +545,7 @@ def discover_params(tgt, progress=None, max_params=40, depth=2, max_pages=40, se
             u = urlparse(full)
             for p in parse_qs(u.query):
                 add(u.path, p, "query")
+            scan_url_for_idor(u)
             nxt = u.path + (("?" + u.query) if u.query else "")
             if d < depth and (u.path or "/") not in {urlparse(v).path for v in visited}:
                 queue.append((nxt or "/", d + 1))
@@ -500,13 +577,19 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
         eps.append({"type": "auth", "path": login})
         if res is not None:
             res.log.append(f"login sahifasi avtomatik topildi: {login}")
-    # formalar/havolalardan parametrlarni topish
-    params = discover_params(tgt, progress, seeds=seeds)
+    # formalar/havolalardan parametrlarni topish (shu crawl'da IDOR nomzodlari ham yig'iladi)
+    idor_cands = []
+    params = discover_params(tgt, progress, seeds=seeds, idor_out=idor_cands)
     if params:
         eps += params
         if res is not None:
             res.log.append(f"{len(params)} ta parametr avtomatik topildi: "
                            + ", ".join(f"{e['path']}[{e['param']},{e['where']}]" for e in params[:8]))
+    if idor_cands:
+        eps += idor_cands
+        if res is not None:
+            res.log.append(f"{len(idor_cands)} ta IDOR nomzodi aniqlandi: "
+                           + ", ".join(f"{e['path']}[{e['param']}={e['own']},{e['where']}]" for e in idor_cands[:6]))
     # umumiy zaxira guess'lar
     if include_login and not login:
         eps.append({"type": "auth", "path": "/login"})
@@ -683,23 +766,45 @@ def _poc_nosql(url, ep):
 
 
 # --------------------------------------------------------------- IDOR
-def check_idor(tgt: Target, url, param, own_id, other_ids, model, classes, res: ScanResult, threshold, verify=True):
+def _derive_other_ids(own_id, given):
+    """other_ids berilmasa — own_id atrofidagi qo'shni ID'larni avtomatik hosil qiladi."""
+    if given:
+        return list(given)
+    s = str(own_id)
+    if s.isdigit():
+        n = int(s)
+        cand = [n - 1, n + 1, n - 2, n + 2, 1, 2, 3, 1000, 1001]
+        return [c for i, c in enumerate(cand) if c >= 0 and c != n and c not in cand[:i]][:6]
+    return [1, 2, 3]  # son bo'lmasa — umumiy guess
+
+
+def check_idor(tgt: Target, url, param, own_id, other_ids, model, classes, res: ScanResult, threshold,
+               verify=True, where="query"):
+    ep = {"param": param, "where": where}
+    fetch = build_idor_fetch(tgt, url, ep, own_id)
+    # autentifikatsiyasiz (anonim) so'rov — buzilgan kirish nazoratini tekshirish uchun
+    anon = Target(tgt.base_url, delay=tgt.delay)
+    unauth_fetch = build_idor_fetch(anon, url, ep, own_id)
+    authed = bool(tgt.s.cookies)  # asosiy so'rov sessiya bilanmi (broken-access tekshiruvi uchun)
     try:
-        own_r, own_t = tgt.get(_set_param(url, param, str(own_id)))
-    except requests.RequestException as e:
+        own_r = fetch(own_id)
+    except Exception as e:  # noqa: BLE001
         res.log.append(f"idor bazaviy so'rovi xato: {e}")
         return
+    if own_r is None:
+        return
+    own_t = 0.0
     classes_l = list(classes)
-    for oid in other_ids:
-        try:
-            pr, pt = tgt.get(_set_param(url, param, str(oid)))
-        except requests.RequestException:
+    loc_label = {"path": "yo'l (path)", "body": "tana", "json": "JSON", "header": "sarlavha"}.get(where, "query")
+    for oid in _derive_other_ids(own_id, other_ids):
+        pr = fetch(oid)
+        if pr is None:
             continue
         foreign = (pr.status_code == 200 and pr.text != own_r.text
-                   and len(pr.text) > 0.5 * max(len(own_r.text), 1))
+                   and len(pr.text) > 0.4 * max(len(own_r.text), 1))
         obs = {"probe_type": "idor",
                "base_body": own_r.text, "base_status": own_r.status_code, "base_time": own_t,
-               "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": pt,
+               "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": 0.0,
                "alt_body": own_r.text, "error_body": "", "new_cookie": False,
                "redirect": pr.status_code in (301, 302, 303), "foreign_marker": foreign}
         prob = model.predict_proba([obs])[0]
@@ -708,13 +813,16 @@ def check_idor(tgt: Target, url, param, own_id, other_ids, model, classes, res: 
         if verify:
             try:
                 from .access_verify import verify_idor
-                v = verify_idor(tgt, url, param, own_id, oid)
+                v = verify_idor(fetch, own_id, oid, unauth_fetch=unauth_fetch, authed=authed)
             except Exception as e:  # noqa: BLE001
                 res.log.append(f"idor tasdiqlash xatosi: {e}")
         if v["confirmed"] or ml_flag:
-            _emit_access_finding(res, "idor", f"{url} [{param}={oid}]",
-                                 f"boshqa foydalanuvchi obyekti ({param}={oid}) ruxsatsiz ochildi",
+            _emit_access_finding(res, "idor", f"{url} [{loc_label}: {param}={oid}]",
+                                 f"boshqa foydalanuvchi obyekti ({param}={oid}, {loc_label}) ruxsatsiz ochildi",
                                  prob, classes, ml_flag, v)
+            # xuddi shu endpointда bitta tasdiqlangan IDOR yetarli — qolgan ID'larni tekshirmaymiz
+            if v["confirmed"]:
+                break
 
 
 def _classify(obs, expected, model, classes, res, threshold, location, evidence):
@@ -755,7 +863,8 @@ def _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_
                                  brute=ep.get("brute", brute), max_attempts=ep.get("max_attempts", max_attempts),
                                  progress=progress)
         elif t == "idor":
-            check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others", [2, 3, 4, 5]), model, classes, res, threshold, verify=verify)
+            check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others"),
+                       model, classes, res, threshold, verify=verify, where=ep.get("where", "query"))
         elif t == "nosqli":
             check_nosqli(tgt, url, ep, res)
         if on_finding:

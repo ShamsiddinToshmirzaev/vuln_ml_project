@@ -202,8 +202,16 @@ python cli.py dynamic http://127.0.0.1:5003 --authorize   # endpoints kerak emas
 Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGAN" deyiladi:
 - **Default Credentials**: noto'g'ri login bilan solishtirib — muvaffaqiyat indikatori
   (dashboard/logout), xato xabarining yo'qolishi, yangi sessiya/redirect, javob farqi.
-- **IDOR**: boshqa foydalanuvchi ID'si 200 qaytaradimi va mazmuni o'zinikidan hamda
-  "mavjud emas" javobidan farq qiladimi, ruxsat rad etilmaganmi (403/denied emas).
+- **IDOR / BOLA (kengaytirilgan):** bir nechta injeksiya nuqtasi — **query** (`?id=N`),
+  **yo'l/path** (`/users/N`, `/api/orders/N`), body/JSON/header. Qo'shni ID'lar avtomatik
+  hosil qilinadi (own±1, 1,2,3,...). Tasdiqlash usullari: begona-obyekt, rad-etilmagan,
+  haqiqiy-ma'lumot (mavjud-emas ID'dan farq), **maxfiy-maydon** (begona obyektda o'zinikida
+  yo'q email/telefon/balance/token), **egalik-farqi** (owner/username qiymati boshqa),
+  **autentifikatsiyasiz-kirish** (sessiya bilan ochilган obyekt anonim ham ochilsa —
+  buzilgan kirish nazorati). Tasdiq: obyekt ochildi + kamida bitta KUCHLI dalil
+  (maxfiy-maydon / egalik-farqi / autentifikatsiyasiz-kirish) — bu public sahifalarда
+  noto'g'ri ishoratni kamaytiradi. IDOR nomzodlari crawl davomida son id'li havolalardan
+  avtomatik aniqlanadi. Test ilovasi: `idor_app/`.
 
 ### Hardcoded Credentials — keng imzo (signature) qatlami
 Statik skanда ML model (Model 1) keng evristika beradi; unга qo'shimcha **imzo asosidagi**

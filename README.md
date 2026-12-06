@@ -26,6 +26,11 @@ Magistrlik dissertatsiyasi uchun ikki qism:
   skaner login qilib crawl bilan topadi. Default hisob `admin/admin`.
   Batafsil: [`auth_sqli_app/README.md`](auth_sqli_app/README.md).
 
+- **`idor_app/`** — IDOR / BOLA (CWE-639) aniqlashni sinash uchun ataylab zaif ilova: boshqa
+  foydalanuvchining obyektlariga query (`/account?id=N`), yo'l (`/api/users/N`) va anonim
+  (`/invoice?id=N`) orqali ruxsatsiz kirish. Default hisob `admin/admin`.
+  Batafsil: [`idor_app/README.md`](idor_app/README.md).
+
 ## Tez boshlash
 ```bash
 cd vulnscan_ml

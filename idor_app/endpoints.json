@@ -1,0 +1,5 @@
+[
+  {"type": "idor", "path": "/account", "param": "id", "where": "query", "own": 1, "others": [2, 3]},
+  {"type": "idor", "path": "/api/users/1", "param": "id", "where": "path", "own": 1, "others": [2, 3]},
+  {"type": "idor", "path": "/invoice", "param": "id", "where": "query", "own": 1, "others": [2, 3]}
+]

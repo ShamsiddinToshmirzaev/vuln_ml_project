@@ -235,6 +235,36 @@ def t_auth_sqli():
         proc.terminate()
 
 
+def t_idor():
+    print("\n[9] IDOR / BOLA aniqlash (query + path, login ortida)")
+    app_path = os.path.join(ROOT, "..", "idor_app", "app.py")
+    if not os.path.exists(app_path):
+        print("  (o'tkazib yuborildi: idor_app topilmadi)")
+        return
+    proc = subprocess.Popen([sys.executable, "-I", app_path],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5020"
+        for _ in range(30):
+            try:
+                requests.get(base + "/", timeout=1)
+                break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        idor = [f for f in res.findings if f.vuln_type == "idor" and f.confidence >= 0.95]
+        locs = " | ".join(sorted({f.location.split("[")[0].strip() for f in idor}))
+        check("IDOR TASDIQLANDI (>=2 endpoint: query + path)", len(idor) >= 2, f"{len(idor)} ta: {locs}")
+        has_path = any("api/users" in f.location for f in idor)
+        check("Path IDOR (/api/users/N) aniqlandi", has_path, "yo'l-asosidagi IDOR")
+    except Exception as e:  # noqa: BLE001
+        check("IDOR aniqlash", False, str(e))
+    finally:
+        proc.terminate()
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -247,6 +277,7 @@ def main():
     t_benchmark()
     t_nosqli()
     t_auth_sqli()
+    t_idor()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

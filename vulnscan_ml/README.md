@@ -156,6 +156,15 @@ Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGA
 - **IDOR**: boshqa foydalanuvchi ID'si 200 qaytaradimi va mazmuni o'zinikidan hamda
   "mavjud emas" javobidan farq qiladimi, ruxsat rad etilmaganmi (403/denied emas).
 
+### Hardcoded Credentials — keng imzo (signature) qatlami
+Statik skanда ML model (Model 1) keng evristika beradi; unга qo'shimcha **imzo asosidagi**
+aniqlash ko'plab maxfiy ma'lumot turlarini **nomi bilan** topadi (gitleaks/trufflehog uslubida):
+AWS kaliti, GitHub/GitLab tokeni, Slack, Stripe, Google API kaliti, Twilio, SendGrid, npm/PyPI
+tokeni, maxfiy kalit (`-----BEGIN ... PRIVATE KEY-----`), JWT, `Authorization: Basic/Bearer`,
+va ulanish satrlari (`postgres://user:parol@...`, `mongodb://...`). Qiymatlar hisobotда
+niqoblanadi (`AKI**************`). Topilma modeli `Signature (<tur>)` ko'rinishida belgilanadi,
+ya'ni ML belgilamаса ham aniq imzo topsa — ko'rsatiladi (qamrov kengroq).
+
 ### Explainability — "nega belgilandi?"
 Har bir topilmага **eng ta'sirli belgilar** ilova qilinadi (`sabab` maydoni), shunда tahlilchи
 qarorни tekshira oladi:

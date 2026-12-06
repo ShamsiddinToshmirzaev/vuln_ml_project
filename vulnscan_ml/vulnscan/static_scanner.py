@@ -6,6 +6,7 @@ from .explain import explain_static, reason_text
 from .features import STRING_RE
 from .models import StaticModel
 from .report import Finding, ScanResult
+from .secrets_scan import scan_line
 
 EXTS = {".py", ".php", ".java", ".js", ".ts", ".jsx", ".tsx", ".cs", ".go", ".rb", ".kt", ".scala",
         ".env", ".properties", ".yml", ".yaml", ".ini", ".cfg", ".conf", ".json", ".xml", ".sh", ".sql", ".config"}
@@ -41,6 +42,10 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -
     classes = model.classes_
     n_files = n_lines = 0
     batch, meta = [], []
+    sig_lines = set()
+
+    def loc(path, ln):
+        return f"{os.path.relpath(path, root) if os.path.isdir(root) else path}:{ln}"
 
     def flush():
         if not batch:
@@ -50,14 +55,17 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -
             best = int(pr.argmax())
             lab = classes[best]
             if lab != "safe" and pr[best] >= threshold:
+                location = loc(path, ln)
+                # Imzo allaqachon aniq hardcoded-cred topgan satr uchun ML takrorini o'tkazib yuboramiz
+                if lab == "hardcoded_credential" and location in sig_lines:
+                    continue
                 ev = mask_secret(raw) if lab == "hardcoded_credential" else raw
                 try:
                     _, top = explain_static(model, raw)
                     reason = reason_text(top)
                 except Exception:  # noqa: BLE001
                     reason = "—"
-                finding = Finding(lab, f"{os.path.relpath(path, root) if os.path.isdir(root) else path}:{ln}",
-                                  ev[:300], pr[best], "Model 1 (Statik, LogReg)",
+                finding = Finding(lab, location, ev[:300], pr[best], "Model 1 (Statik, LogReg)",
                                   {"sabab (eng ta'sirli belgilar)": reason,
                                    "ehtimolliklar": {c: round(float(p), 3) for c, p in zip(classes, pr)}})
                 res.findings.append(finding)
@@ -65,6 +73,19 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -
                     on_finding(finding)
         batch.clear()
         meta.clear()
+
+    def emit_signatures(path, ln, raw):
+        """Imzo (signature) asosidagi aniq hardcoded-cred topilmalari."""
+        for name, masked in scan_line(raw):
+            location = loc(path, ln)
+            sig_lines.add(location)
+            finding = Finding("hardcoded_credential", location,
+                              f"{name}: {masked}", 0.98, f"Signature ({name})",
+                              {"tur": name, "qiymat (niqoblangan)": masked,
+                               "tasdiqlash": f"✅ Imzo mosligi: {name}"})
+            res.findings.append(finding)
+            if on_finding:
+                on_finding(finding)
 
     for path in iter_files(root):
         try:
@@ -91,6 +112,7 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None) -
             if len(s) < 6 or (COMMENT_RE.match(s) and "=" not in s):
                 continue
             n_lines += 1
+            emit_signatures(path, i, s)   # imzo asosidagi aniq aniqlash
             batch.append(s[:400])
             meta.append((path, i, s))
             if len(batch) >= 512:

@@ -192,6 +192,27 @@ def _sqlmap_cmd(url, ep, cookie=None):
     return f"{base} -u {shlex.quote(url)}{c}"
 
 
+def _sqlmap_tamper_cmd(url, ep, tampers, cookie=None):
+    """WAF aniqlanganda bypass uchun tamper'lar bilan sqlmap buyrug'i (evaziya bayroqlari bilan)."""
+    import shlex
+    where = ep.get("where", "query")
+    param = ep.get("param", "id")
+    tstr = ",".join(tampers) if tampers else "space2comment,between,randomcase,charencode"
+    # kuchliroq daraja + random-agent + tamper + kechikish — WAF'ni chetlab o'tish uchun
+    base = (f"sqlmap --batch --level=5 --risk=3 --random-agent "
+            f"--tamper={shlex.quote(tstr)} --delay=1")
+    c = f" --cookie={shlex.quote(cookie)}" if cookie else ""
+    if where == "query":
+        return f"{base} -u {shlex.quote(url + ('&' if '?' in url else '?') + param + '=1')} -p {shlex.quote(param)}{c}"
+    if where == "body":
+        return f"{base} -u {shlex.quote(url)} --data {shlex.quote(param + '=1')} -p {shlex.quote(param)}{c}"
+    if where == "json":
+        return f"{base} -u {shlex.quote(url)} --data {shlex.quote('{\"' + param + '\":\"1*\"}')}{c}"
+    if where == "header":
+        return f"{base} -u {shlex.quote(url)} --headers {shlex.quote(param + ': 1*')}{c}"
+    return f"{base} -u {shlex.quote(url)}{c}"
+
+
 def sqlmap_crawl_cmd(base_url, depth=2):
     """Butun saytni sqlmap bilan kezib (spider) tekshirish buyrug'i — chuqur, mustaqil tasdiqlash."""
     import shlex
@@ -264,9 +285,14 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
         pass
     if v.get("dbms"):
         details["DBMS (aniqlangan)"] = v["dbms"]
-    if v.get("waf"):
-        details["WAF/filtr"] = "⚠️ WAF yoki filtr aniqlandi (payload bloklangan bo'lishi mumkin)"
     _ck = _cookie_header(tgt)
+    if v.get("waf"):
+        wn = v.get("waf_name") or "noma'lum"
+        details["WAF/filtr"] = f"⚠️ WAF/filtr aniqlandi ({wn}) — payload bloklanishi mumkin"
+        tampers = v.get("tampers") or []
+        if tampers:
+            details["WAF bypass (sqlmap tamper)"] = _sqlmap_tamper_cmd(url, ep, tampers, cookie=_ck)
+            details["tavsiya etilgan tamperlar"] = ", ".join(tampers)
     details["PoC (curl)"] = _poc_curl(url, ep, cookie=_ck)
     details["Tekshirish (sqlmap)"] = _sqlmap_cmd(url, ep, cookie=_ck)
     if _ck:
@@ -885,5 +911,14 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
     # Chuqur mustaqil tekshirish uchun butun-sayt sqlmap buyrug'i
     if any(e.get("type") == "sqli" for e in endpoints):
         res.stats["sqlmap_crawl_buyrug'i"] = sqlmap_crawl_cmd(base_url)
+        # WAF biror topilmada aniqlangan bo'lsa — tamper bilan butun-sayt crawl buyrug'i
+        waf_f = next((f for f in res.findings
+                      if f.vuln_type == "sqli" and (f.details or {}).get("tavsiya etilgan tamperlar")), None)
+        if waf_f:
+            import shlex as _sh
+            tstr = waf_f.details["tavsiya etilgan tamperlar"].replace(" ", "")
+            res.stats["sqlmap_crawl (WAF bypass, tamper)"] = (
+                f"sqlmap -u {_sh.quote(base_url)} --crawl=2 --forms --batch --level=5 --risk=3 "
+                f"--random-agent --tamper={_sh.quote(tstr)} --delay=1")
     res.finish()
     return res

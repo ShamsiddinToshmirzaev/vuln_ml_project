@@ -139,6 +139,13 @@ Tekshiruv: operator-injection (`$ne` vs `$eq` javob farqi, auth bypass) va error
   kezmaydi (sessiya saqlanadi). Natijada takroriy ish ~40% ga kamaydi (bir xil topilmalar bilan).
 - **DBMS fingerprint:** orqa baza turi (MySQL/PostgreSQL/SQLite/MSSQL/Oracle) xato matnidan aniqlanadi.
 - **WAF aniqlash:** payload bloklansa (403/406/429 yoki "mod_security/cloudflare/blocked") belgilanadi.
+- **WAF bypass — sqlmap tamperlari:** WAF aniqlanganda uning turi (cloudflare, modsecurity,
+  incapsula, akamai, sucuri, f5, aws-waf, wordfence) aniqlanadi va **DBMS + WAF'ga mos tamper
+  skriptlari** tavsiya etiladi. Har bir topilmaga tayyor bypass buyrug'i qo'shiladi:
+  `sqlmap ... --tamper=<...> --level=5 --risk=3 --random-agent --delay=1` (va butun-sayt crawl
+  uchun ham tamper variantи). `--use-sqlmap` bilan ichki sqlmap ham WAF'da tamperlar bilan
+  ishga tushadi. Masalan cloudflare + SQLite uchun:
+  `--tamper=space2comment,charencode,randomcase,charunicodeencode,between`.
 - **PoC (takrorlash) curl:** har tasdiqlangan SQLi uchun tayyor `curl` buyrug'i hisobotда.
 - **Payload wordlist:** `wordlists/sqli_payloads.txt` — error-based tekshiruv bu payloadlar bilan
   kengaytiriladi (faylni to'ldirib ko'paytirish mumkin).

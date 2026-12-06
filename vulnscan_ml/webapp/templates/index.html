@@ -46,12 +46,32 @@ password = "P@ssw0rd123"'></textarea>
       <b>Default Credentials</b>, <b>IDOR</b>. Javob anomaliyalarini model tasniflaydi.</p>
     <label>Nishon URL</label>
     <input type="url" name="url" placeholder="http://127.0.0.1:5001" required>
-    <label>Endpointlar (JSON, ixtiyoriy — bo'sh qoldirilsa demo konfiguratsiyasi)</label>
-    <textarea name="endpoints" style="min-height:120px" placeholder='[
-  {"type":"sqli","path":"/search","param":"q"},
-  {"type":"auth","path":"/login","user":"username","pass":"password"},
-  {"type":"idor","path":"/profile","param":"id","own":1,"others":[2,3,4]}
+
+    <!-- Vizual endpoint quruvchi -->
+    <label>Endpointlar <span class="muted" style="font-weight:400">(bo'sh qoldirsangiz skaner o'zi topadi)</span></label>
+    <div style="background:#0b111b;border:1px solid var(--line);border-radius:9px;padding:10px 11px">
+      <div class="row" style="gap:8px">
+        <div style="flex:0 0 92px"><select id="epType">
+          <option value="sqli">SQLi</option><option value="auth">Login</option><option value="idor">IDOR</option>
+        </select></div>
+        <div style="flex:1.4"><input id="epPath" type="text" placeholder="/search"></div>
+        <div style="flex:1"><input id="epParam" type="text" placeholder="param (q)"></div>
+        <div id="epWhereWrap" style="flex:0 0 108px"><select id="epWhere">
+          <option value="query">query (GET)</option><option value="body">POST tana</option>
+          <option value="json">JSON tana</option><option value="header">HTTP header</option>
+        </select></div>
+        <div style="flex:0 0 auto"><button type="button" id="epAdd" style="margin:0;padding:9px 14px">➕</button></div>
+      </div>
+      <div id="epList" style="margin-top:8px;display:flex;flex-direction:column;gap:5px"></div>
+    </div>
+    <details style="margin-top:8px">
+      <summary style="cursor:pointer;color:var(--muted);font-size:12.5px">⚙️ Qo'lda JSON (ilg'or)</summary>
+      <textarea name="endpoints" id="epJson" style="min-height:110px;margin-top:8px" placeholder='[
+  {"type":"sqli","path":"/search","param":"q","where":"query"},
+  {"type":"sqli","path":"/api","param":"name","where":"json"},
+  {"type":"auth","path":"/login"}
 ]'></textarea>
+    </details>
     <div class="row">
       <div><label>Ishonch chegarasi</label><input type="number" name="threshold" value="0.6" step="0.05" min="0" max="1"></div>
       <div><label>Kechikish (s)</label><input type="number" name="delay" value="0" step="0.1" min="0"></div>
@@ -211,6 +231,42 @@ function openModal(f){
 }
 document.getElementById("mClose").onclick=()=>document.getElementById("modal").style.display="none";
 document.getElementById("modal").onclick=e=>{if(e.target.id==="modal")e.target.style.display="none";};
+
+// --- Vizual endpoint quruvchi ---
+(function(){
+  const EPS=[];
+  const type=document.getElementById("epType"), whereWrap=document.getElementById("epWhereWrap");
+  const jsonTa=document.getElementById("epJson");
+  function syncWhere(){ whereWrap.style.display = type.value==="sqli" ? "" : "none"; }
+  type.addEventListener("change",syncWhere); syncWhere();
+  function render(){
+    const list=document.getElementById("epList");
+    list.innerHTML = EPS.map((e,i)=>{
+      let txt = e.type.toUpperCase()+"  "+(e.path||"/")+(e.param?("  ["+e.param+(e.type==='sqli'?", "+e.where:"")+"]"):"");
+      return "<div style='display:flex;align-items:center;gap:8px;font-size:12.5px'>"+
+        "<span class='tag'>"+esc(txt)+"</span>"+
+        "<a href='#' data-i='"+i+"' class='epDel' style='color:#ff8080;font-size:12px'>o'chirish</a></div>";
+    }).join("");
+    list.querySelectorAll(".epDel").forEach(a=>a.onclick=ev=>{ev.preventDefault();EPS.splice(+a.dataset.i,1);render();});
+    // JSON textarea ni yangilash (backend shuni o'qiydi)
+    jsonTa.value = EPS.length ? JSON.stringify(EPS.map(e=>{
+      if(e.type==="auth") return {type:"auth",path:e.path};
+      if(e.type==="idor") return {type:"idor",path:e.path,param:e.param||"id",own:1,others:[2,3,4]};
+      const o={type:"sqli",path:e.path,param:e.param||"id",where:e.where};
+      if(e.where==="body"||e.where==="json") o.method="POST";
+      return o;
+    })) : "";
+  }
+  document.getElementById("epAdd").onclick=function(){
+    const t=type.value, path=(document.getElementById("epPath").value||"").trim(),
+          param=(document.getElementById("epParam").value||"").trim(), where=document.getElementById("epWhere").value;
+    if(!path){ document.getElementById("epPath").focus(); return; }
+    if(t!=="auth" && !param){ document.getElementById("epParam").focus(); return; }
+    EPS.push({type:t,path:path,param:param,where:where});
+    document.getElementById("epPath").value=""; document.getElementById("epParam").value="";
+    render();
+  };
+})();
 
 // Statik: fayl tanlanmagan bo'lsa jonli oqim; aks holda oddiy yuborish.
 document.getElementById("staticForm").addEventListener("submit",function(e){

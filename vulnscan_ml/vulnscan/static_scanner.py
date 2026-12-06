@@ -7,6 +7,7 @@ from .features import STRING_RE
 from .models import StaticModel
 from .report import Finding, ScanResult
 from .secrets_scan import scan_line
+from .sqli_static import scan_line as sqli_scan_line
 
 EXTS = {".py", ".php", ".java", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".cs", ".go", ".rb", ".kt", ".scala",
         ".html", ".htm", ".vue", ".svelte", ".env", ".properties", ".yml", ".yaml", ".ini", ".cfg", ".conf",
@@ -45,6 +46,7 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None, m
     n_files = n_lines = 0
     batch, meta = [], []
     sig_lines = set()
+    sqli_lines = set()
 
     def loc(path, ln):
         return f"{os.path.relpath(path, root) if os.path.isdir(root) else path}:{ln}"
@@ -58,8 +60,10 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None, m
             lab = classes[best]
             if lab != "safe" and pr[best] >= threshold:
                 location = loc(path, ln)
-                # Imzo allaqachon aniq hardcoded-cred topgan satr uchun ML takrorini o'tkazib yuboramiz
+                # Imzo allaqachon aniq topgan satr uchun ML takrorini o'tkazib yuboramiz
                 if lab == "hardcoded_credential" and location in sig_lines:
+                    continue
+                if lab == "sqli" and location in sqli_lines:
                     continue
                 ev = (mask_secret(raw) if mask_secrets else raw) if lab == "hardcoded_credential" else raw
                 try:
@@ -85,6 +89,17 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None, m
                               f"{name}: {value}", 0.98, f"Signature ({name})",
                               {"tur": name, "qiymat": value,
                                "tasdiqlash": f"✅ Imzo mosligi: {name}"})
+            res.findings.append(finding)
+            if on_finding:
+                on_finding(finding)
+
+    def emit_sqli_signatures(path, ln, raw):
+        """Imzo/taint asosidagi aniq SQLi topilmalari (ko'p tilli)."""
+        for name, frag in sqli_scan_line(raw):
+            location = loc(path, ln)
+            sqli_lines.add(location)
+            finding = Finding("sqli", location, frag, 0.97, f"Signature ({name})",
+                              {"naqsh": name, "tasdiqlash": f"✅ Xavfli SQL-qurilish naqshi: {name}"})
             res.findings.append(finding)
             if on_finding:
                 on_finding(finding)
@@ -118,6 +133,7 @@ def scan_path(root, threshold=0.6, model=None, progress=None, on_finding=None, m
             if len(s) < 6 or (COMMENT_RE.match(s) and "=" not in s):
                 continue
             n_lines += 1
+            emit_sqli_signatures(path, i, s)   # imzo/taint asosidagi aniq SQLi
             batch.append(s[:400])
             meta.append((path, i, s))
             if len(batch) >= 512:

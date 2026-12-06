@@ -83,9 +83,21 @@ class Target:
     def login(self, login_url, user_field, pass_field, user, pw):
         """Login qilib, sessiya cookie'sini saqlaydi. (ok, xabar) qaytaradi."""
         full = urljoin(self.base_url + "/", login_url.lstrip("/")) if not login_url.startswith("http") else login_url
+        # Login sahifasidan yashirin maydonlar (CSRF token) va haqiqiy action/field'larни olamiz
+        action, hidden, uf, pf = fetch_login_form(self, full)
+        data = dict(hidden or {})
+        data[uf or user_field] = user
+        data[pf or pass_field] = pw
         try:
-            r = self.s.post(full, data={user_field: user, pass_field: pw},
+            r = self.s.post(action or full, data=data,
                             timeout=self.timeout, allow_redirects=True)
+            # CSRF xatosi — tokenni yangilab qayta urinamiz
+            if r.status_code in (403, 419) or CSRF_FAIL_RE.search(r.text[:2000] or ""):
+                action, hidden, uf, pf = fetch_login_form(self, full)
+                data = dict(hidden or {})
+                data[uf or user_field] = user
+                data[pf or pass_field] = pw
+                r = self.s.post(action or full, data=data, timeout=self.timeout, allow_redirects=True)
         except requests.RequestException as e:
             return False, f"login so'rovi xato: {e}"
         has_cookie = bool(self.s.cookies)
@@ -446,6 +458,87 @@ def discover_login(tgt, progress=None):
 FORM_RE = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.I | re.S)
 FORM_ATTR_RE = re.compile(r"""(action|method)\s*=\s*["']?([^"'\s>]+)""", re.I)
 
+# CSRF/anti-forgery va boshqa muvaffaqiyatsizlik belgilari (login POST'dagi yashirin maydonlar uchun)
+CSRF_FAIL_RE = re.compile(r"(csrf|xsrf|token|authenticity|nonce|_token).{0,40}"
+                          r"(mismatch|invalid|expired|missing|required|error)|419|page expired", re.I)
+
+
+def _pick_password_form(html):
+    """HTML'dan parol maydoni bo'lgan <form> ni tanlaydi. (form_attrs, form_inner) qaytaradi."""
+    for attrs, inner in FORM_RE.findall(html or ""):
+        if any(_input_attrs(t).get("type", "").lower() == "password" for t in INPUT_RE.findall(inner)):
+            return attrs, inner
+    # topilmasa — birinchi forma yoki butun sahifa
+    m = FORM_RE.search(html or "")
+    return (m.group(1), m.group(2)) if m else ("", html or "")
+
+
+def fetch_login_form(tgt, login_url):
+    """Login sahifasini olib: (action_url, hidden_fields, user_field, pass_field) qaytaradi.
+       hidden_fields — CSRF token va boshqa barcha yashirin inputlar (login'ni POST qilishда zarur)."""
+    try:
+        r, _ = tgt.get(login_url)
+        html, final_url = r.text, r.url
+    except Exception:  # noqa: BLE001
+        return login_url, {}, None, None
+    attrs, inner = _pick_password_form(html)
+    inputs = [_input_attrs(t) for t in INPUT_RE.findall(inner)]
+    hidden, pf, uf = {}, None, None
+    for a in inputs:
+        name = a.get("name")
+        typ = a.get("type", "text").lower()
+        if not name:
+            continue
+        if typ == "hidden":
+            hidden[name] = a.get("value", "")
+        elif typ == "password" and not pf:
+            pf = name
+    # <select>/checkbox kabi boshqa yashirin holatlarni ham qamrab olish uchun — matn/email maydoni
+    hint = re.compile(r"(user|email|login|phone|account|uname|j_username)", re.I)
+    uf = next((a.get("name") for a in inputs if a.get("name") and hint.search(a.get("name", ""))
+               and a.get("type", "text").lower() in ("text", "email", "tel", "")), None)
+    if not uf:
+        uf = next((a.get("name") for a in inputs if a.get("name")
+                   and a.get("type", "text").lower() in ("text", "email", "tel", "")), None)
+    action = None
+    if attrs:
+        m = re.search(r"""action\s*=\s*["']([^"']*)["']""", attrs, re.I)
+        if m:
+            action = m.group(1)
+    action_url = urljoin(final_url, action) if action else final_url
+    return action_url, hidden, uf, pf
+
+
+def attempt_login(tgt, login_url, u, p, state):
+    """CSRF/yashirin maydonlar bilan bitta login urinishi. state — urinishlar orasida qayta
+       ishlatiladigan lug'at (token keshi). CSRF xatosida tokenni yangilab qayta urinadi.
+       (response, dt, user_field, pass_field) qaytaradi."""
+    if "action" not in state:
+        state["action"], state["hidden"], state["uf"], state["pf"] = fetch_login_form(tgt, login_url)
+    uf = state.get("uf") or "username"
+    pf = state.get("pf") or "password"
+
+    def _post():
+        data = dict(state.get("hidden") or {})
+        data[uf] = u
+        data[pf] = p
+        return tgt.post(state["action"] or login_url, data)
+
+    try:
+        r, dt = _post()
+    except requests.RequestException:
+        raise
+    # CSRF/token xatosi bo'lsa — sahifani qayta olib tokenni yangilab, bir marta qayta urinamiz
+    if r.status_code in (403, 419) or CSRF_FAIL_RE.search(r.text[:2000] or ""):
+        state["action"], state["hidden"], state["uf"], state["pf"] = fetch_login_form(tgt, login_url)
+        uf = state.get("uf") or "username"
+        pf = state.get("pf") or "password"
+        try:
+            r, dt = _post()
+        except requests.RequestException:
+            pass
+    return r, dt, uf, pf
+
 
 ID_PARAM_RE = re.compile(r"(^id$|_id$|^id_|uid|user|account|order|invoice|doc|file|num|pid|oid|key|ref)", re.I)
 ID_PATH_RE = re.compile(r"/(users?|accounts?|orders?|invoices?|profiles?|documents?|files?|items?|"
@@ -660,13 +753,18 @@ LOCKOUT_RE = re.compile(r"(too many|locked|lockout|rate.?limit|try again later|k
 def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold,
                         verify=True, extra_creds=None, credlist=None, userlist=None, passlist=None,
                         brute=False, max_attempts=500, progress=None):
-    # Login formasidagi maydon nomlarini avtomatik aniqlash (nishon boshqacha nomlagan bo'lsa ham ishlaydi)
-    user_field, pass_field = detect_login_fields(tgt, login_url, user_field, pass_field, res)
+    # Login formasini olib — maydon nomlari + YASHIRIN maydonlar (CSRF token) aniqlanadi.
+    # Bu real saytlarда (CSRF himoyali) default-credential aniqlash uchun zarur.
+    login_state = {}
     try:
-        base_r, base_t = tgt.post(login_url, {user_field: "zz_nouser_zz", pass_field: "zz_wrongpass_zz"})
+        base_r, base_t, user_field, pass_field = attempt_login(
+            tgt, login_url, "zz_nouser_zz", "zz_wrongpass_zz", login_state)
     except requests.RequestException as e:
         res.log.append(f"login bazaviy so'rovi xato {login_url}: {e}")
         return
+    if login_state.get("hidden"):
+        res.log.append(f"login formasida {len(login_state['hidden'])} ta yashirin maydon "
+                       f"(CSRF token) aniqlandi: {', '.join(list(login_state['hidden'])[:4])}")
     classes_l = list(classes)
     # Nomzod hisoblar: config "creds" -> tashqi wordlist -> ichki default -> (brute) user×pass
     from .wordlists import build_candidates
@@ -678,7 +776,7 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
         if progress and tried % 25 == 0:
             progress(f"default-cred urinish {tried}/{len(creds)} ...")
         try:
-            pr, pt = tgt.post(login_url, {user_field: u, pass_field: p})
+            pr, pt, user_field, pass_field = attempt_login(tgt, login_url, u, p, login_state)
         except requests.RequestException as e:
             res.log.append(f"login urinishi xato {u}: {e}")
             continue

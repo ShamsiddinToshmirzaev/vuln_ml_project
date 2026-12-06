@@ -265,6 +265,58 @@ def t_idor():
         proc.terminate()
 
 
+def t_csrf_creds():
+    print("\n[10] CSRF himoyali login'da default-credential aniqlash")
+    import tempfile
+    app_src = (
+        "import secrets\n"
+        "from flask import Flask, request, session, redirect\n"
+        "app=Flask(__name__); app.secret_key='x'\n"
+        "@app.route('/')\n"
+        "def h(): return '<a href=\"/login\">login</a>'\n"
+        "@app.route('/login', methods=['GET','POST'])\n"
+        "def login():\n"
+        "    if request.method=='POST':\n"
+        "        if request.form.get('_token')!=session.get('csrf'): return 'CSRF token mismatch', 403\n"
+        "        if request.form.get('username')=='admin' and request.form.get('password')=='admin123':\n"
+        "            session['u']=1; return redirect('/dashboard')\n"
+        "        return 'Invalid username or password', 200\n"
+        "    t=secrets.token_hex(8); session['csrf']=t\n"
+        "    return ('<form method=post action=/login>'\n"
+        "            '<input type=hidden name=_token value='+t+'>'\n"
+        "            '<input name=username><input name=password type=password><button>K</button></form>')\n"
+        "@app.route('/dashboard')\n"
+        "def d():\n"
+        "    return redirect('/login') if not session.get('u') else '<h1>Welcome admin</h1>'\n"
+        "app.run(port=5032)\n")
+    f = tempfile.NamedTemporaryFile("w", suffix="_csrfapp.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5032"
+        for _ in range(30):
+            try:
+                requests.get(base + "/", timeout=1); break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        dc = [x for x in res.findings if x.vuln_type == "default_credential" and x.confidence >= 0.95]
+        ok = any("admin123" in (x.details or {}).get("topilgan parol", "") for x in dc)
+        check("CSRF token bilan admin/admin123 TASDIQLANDI", ok and bool(dc),
+              f"{len(dc)} ta default-cred topildi")
+    except Exception as e:  # noqa: BLE001
+        check("CSRF default-cred", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -278,6 +330,7 @@ def main():
     t_nosqli()
     t_auth_sqli()
     t_idor()
+    t_csrf_creds()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

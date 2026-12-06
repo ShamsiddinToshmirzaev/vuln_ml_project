@@ -202,6 +202,14 @@ python cli.py dynamic http://127.0.0.1:5003 --authorize   # endpoints kerak emas
 Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGAN" deyiladi:
 - **Default Credentials**: noto'g'ri login bilan solishtirib — muvaffaqiyat indikatori
   (dashboard/logout), xato xabarining yo'qolishi, yangi sessiya/redirect, javob farqi.
+  - **CSRF/yashirin maydonlar (real saytlar uchun muhim):** login POST'idan oldin login
+    sahifasi olinadi, barcha yashirin inputlar (CSRF token: `_token`, `csrf_token`,
+    `authenticity_token`, `__RequestVerificationToken`, nonce...) va haqiqiy `action`/maydon
+    nomlari yig'ilib, POST'ga qo'shiladi. CSRF xatosida (403/419 yoki "token mismatch/page
+    expired") token yangilanib qayta urinadi. Shu tufayli CSRF himoyali saytlarда ham
+    `admin/admin123` kabi haqiqiy default hisoblar aniqlanadi (ilgari token yuborilmagani
+    uchun topilmas edi). Maydon nomlari nostandart bo'lsa ham (`login`/`pass`, `j_username`)
+    avtomatik aniqlanadi.
 - **IDOR / BOLA (kengaytirilgan):** bir nechta injeksiya nuqtasi — **query** (`?id=N`),
   **yo'l/path** (`/users/N`, `/api/orders/N`), body/JSON/header. Qo'shni ID'lar avtomatik
   hosil qilinadi (own±1, 1,2,3,...). Tasdiqlash usullari: begona-obyekt, rad-etilmagan,

@@ -24,9 +24,12 @@ def verify_default_creds(tgt, login_url, user_field, pass_field, user, pw):
     """Standart login/parol haqiqatan kirgizadimi — mustaqil tekshiradi.
     Natija: {confirmed, techniques:[(nom, dalil)]}."""
     techniques = []
+    # CSRF/yashirin maydonlar bilan: har bir urinish uchun tokenni yangilaymiz (bir martalik
+    # tokenlar uchun ham ishlashi uchun). attempt_login login sahifasini olib token qo'shadi.
     try:
-        bad_r, _ = tgt.post(login_url, {user_field: _rand(), pass_field: _rand()})
-        good_r, _ = tgt.post(login_url, {user_field: user, pass_field: pw})
+        from .dynamic_scanner import attempt_login
+        bad_r, _, _, _ = attempt_login(tgt, login_url, _rand(), _rand(), {})
+        good_r, _, _, _ = attempt_login(tgt, login_url, user, pw, {})
     except Exception:  # noqa: BLE001
         return {"confirmed": False, "techniques": []}
 

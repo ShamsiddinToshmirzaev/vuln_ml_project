@@ -3,7 +3,8 @@
 {% block page_sub %}Tizim holati va sozlamalar{% endblock %}
 {% block body %}
 
-{% if saved %}<div class="okbox">✅ Ogohlantirish sozlamalari saqlandi.</div>{% endif %}
+{% if saved=='1' %}<div class="okbox">✅ Ogohlantirish sozlamalari saqlandi.</div>{% endif %}
+{% if saved=='pw' %}<div class="okbox">✅ Parol o'zgartirildi.</div>{% endif %}
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 
 <!-- Tizim holati -->
@@ -65,6 +66,21 @@
     <button class="danger" id="clearHist">🗑 Skan tarixini tozalash</button>
     <div id="clearResult" class="muted" style="font-size:12px;margin-top:8px"></div>
   </div>
+</div>
+
+<!-- Hisob xavfsizligi -->
+<div class="card" style="margin-top:20px">
+  <h2>🔑 Hisob — parolni o'zgartirish</h2>
+  <p class="hint">Kirish paroli xavfsiz (xeshlangan) saqlanadi. Standart <code class="k">admin/admin</code> ni o'zgartiring.</p>
+  <form method="post" action="{{ url_for('admin_change_password') }}" style="max-width:420px">
+    <label>Joriy parol</label>
+    <input type="password" name="current" required>
+    <div class="row">
+      <div><label>Yangi parol</label><input type="password" name="new" required></div>
+      <div><label>Takrorlang</label><input type="password" name="new2" required></div>
+    </div>
+    <button type="submit">Parolni yangilash</button>
+  </form>
 </div>
 
 <div class="card" style="margin-top:20px">

@@ -112,7 +112,18 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:18px 0}
       <a href="{{ url_for('metrics') }}" class="{{ 'active' if p=='/metrics' else '' }}"><span class="ic">📈</span> Modellar metrikasi</a>
       <a href="{{ url_for('admin') }}" class="{{ 'active' if p=='/admin' else '' }}"><span class="ic">⚙️</span> Admin</a>
     </nav>
-    <div class="side-foot"><span class="dot"></span>2 ML model · 4 zaiflik<br>SQLi · Creds · IDOR · Hardcoded</div>
+    <div class="side-foot">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <span style="width:26px;height:26px;border-radius:50%;background:var(--accent-dim);
+          display:grid;place-items:center;color:var(--accent2);font-weight:700">
+          {{ (session.get('user') or 'A')[0]|upper }}</span>
+        <div style="flex:1;min-width:0">
+          <div style="color:var(--txt);font-size:12px;font-weight:600">{{ session.get('user') or 'admin' }}</div>
+          <a href="{{ url_for('logout') }}" style="font-size:11px">Chiqish →</a>
+        </div>
+      </div>
+      <span class="dot"></span>2 ML model · 4 zaiflik
+    </div>
   </aside>
   <div class="main">
     <div class="topbar">

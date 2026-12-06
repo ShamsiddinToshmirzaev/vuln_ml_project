@@ -26,3 +26,6 @@ vulnscan.config.json
 
 # Dashboard skan tarixi (ishlash paytida to'planadi)
 vulnscan_ml/reports/scan_history.jsonl
+
+# Web-UI autentifikatsiya (parol xeshi, sessiya kaliti)
+vulnscan_ml/webapp/auth.json

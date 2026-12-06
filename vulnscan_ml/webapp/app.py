@@ -12,13 +12,16 @@ import io
 import json
 import os
 import queue
+import secrets
 import sys
 import tempfile
 import threading
 import zipfile
+from functools import wraps
 
 from flask import (Flask, Response, jsonify, redirect, render_template,
-                   request, send_file, url_for)
+                   request, send_file, session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,9 +31,84 @@ from vulnscan.notifier import Notifier  # noqa: E402
 from vulnscan.report import render_html  # noqa: E402
 from vulnscan.static_scanner import scan_path  # noqa: E402
 
+# --------------------------------------------------------------------------- Auth
+AUTH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auth.json")
+DEFAULT_USER, DEFAULT_PASS = "admin", "admin"
+
+
+def _load_auth():
+    """Autentifikatsiya ma'lumotini yuklaydi; birinchi marta default admin/admin yaratadi."""
+    if os.path.exists(AUTH_FILE):
+        try:
+            with open(AUTH_FILE, encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError):
+            pass
+    data = {"username": DEFAULT_USER,
+            "password_hash": generate_password_hash(DEFAULT_PASS),
+            "secret_key": secrets.token_hex(32)}
+    try:
+        with open(AUTH_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except OSError:
+        pass
+    return data
+
+
+def _save_auth(data):
+    with open(AUTH_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+_AUTH = _load_auth()
+
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+app.secret_key = _AUTH.get("secret_key", secrets.token_hex(32))
 _CACHE = {}   # oxirgi skan natijalari (yuklab olish uchun)
+
+
+@app.before_request
+def _require_login():
+    """Login qilmagan foydalanuvchini /login ga yo'naltiradi (login va static'dan tashqari)."""
+    if request.endpoint in ("login", "static") or request.path == "/login":
+        return None
+    if not session.get("user"):
+        return redirect(url_for("login", next=request.path))
+    return None
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+    if request.method == "POST":
+        u = request.form.get("username", "").strip()
+        p = request.form.get("password", "")
+        if u == _AUTH.get("username") and check_password_hash(_AUTH.get("password_hash", ""), p):
+            session["user"] = u
+            return redirect(request.args.get("next") or url_for("index"))
+        error = "Login yoki parol noto'g'ri."
+    return render_template("login.html", error=error)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.route("/admin/change-password", methods=["POST"])
+def admin_change_password():
+    cur = request.form.get("current", "")
+    new = request.form.get("new", "")
+    new2 = request.form.get("new2", "")
+    if not check_password_hash(_AUTH.get("password_hash", ""), cur):
+        return render_template("admin.html", st=_admin_status(), error="Joriy parol noto'g'ri.")
+    if len(new) < 4 or new != new2:
+        return render_template("admin.html", st=_admin_status(), error="Yangi parol mos emas yoki juda qisqa (min 4).")
+    _AUTH["password_hash"] = generate_password_hash(new)
+    _save_auth(_AUTH)
+    return redirect(url_for("admin", saved="pw"))
 
 
 def _build_notifier():

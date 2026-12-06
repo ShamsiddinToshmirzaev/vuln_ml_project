@@ -458,6 +458,69 @@ def t_ajax_form_creds():
             pass
 
 
+def t_query_param_formdata():
+    """Query parametr (action=login) + FormData bilan login (PHP uslubi).
+    URL: /api/auth.php?action=login, body: FormData(username, password)."""
+    print("\n[14] Query param + FormData login: /api/auth.php?action=login (PHP uslubi)")
+    import tempfile
+    app_src = (
+        "from flask import Flask, request, jsonify\n"
+        "app=Flask(__name__)\n"
+        "PAGE=('<!doctype html><html><head><title>Tizim</title></head><body>'\n"
+        "      '<form id=\"loginForm\"><input name=\"username\"><input name=\"password\" type=\"password\">'\n"
+        "      '<button>Kirish</button></form>'\n"
+        "      '<script>'\n"
+        "      'const form=document.getElementById(\"loginForm\");'\n"
+        "      'form.addEventListener(\"submit\",async(e)=>{'\n"
+        "      '  e.preventDefault();'\n"
+        "      '  const fd=new FormData(form);'\n"
+        "      '  const res=await fetch(\"api/auth.php?action=login\",{method:\"POST\",body:fd});'\n"
+        "      '  const data=await res.json();'\n"
+        "      '  Swal.fire({toast:true,position:\"top-end\",timer:2000,'\n"
+        "      '    showConfirmButton:false,icon:data.success?\"success\":\"error\",title:data.message});'\n"
+        "      '});'\n"
+        "      '</script>'+'x'*11000)\n"
+        "@app.route('/', methods=['GET'])\n"
+        "def index(): return PAGE\n"
+        "@app.route('/api/auth.php', methods=['POST'])\n"
+        "def auth():\n"
+        "    action=request.args.get('action','')\n"
+        "    if action!='login': return jsonify({'success':False,'message':'Notogrri sorov.','data':[]})\n"
+        "    u=request.form.get('username',''); p=request.form.get('password','')\n"
+        "    if u=='admin' and p=='admin123':\n"
+        "        r=jsonify({'success':True,'message':'Xush kelibsiz!','data':{'role':'admin'}})\n"
+        "        r.set_cookie('session','abc123'); return r\n"
+        "    return jsonify({'success':False,'message':'Login yoki parol notogri','data':[]})\n"
+        "app.run(port=5072)\n"
+    )
+    f = tempfile.NamedTemporaryFile("w", suffix="_qparamapp.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5072"
+        for _ in range(30):
+            try:
+                requests.get(base + "/", timeout=1); break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        dc = [x for x in res.findings if x.vuln_type == "default_credential" and x.confidence >= 0.95]
+        ok = any("admin123" in (x.details or {}).get("topilgan parol", "") for x in dc)
+        check("Query param + FormData: admin/admin123 TASDIQLANDI", ok and bool(dc),
+              f"{len(dc)} ta topildi")
+    except Exception as e:  # noqa: BLE001
+        check("Query param + FormData default-cred", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -475,6 +538,7 @@ def main():
     t_spa_json_creds()
     t_universal_spa()
     t_ajax_form_creds()
+    t_query_param_formdata()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

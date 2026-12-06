@@ -577,6 +577,21 @@ _HEADER_KEYS = {"with", "type", "requested", "accept", "authorization", "content
                 "mode", "credentials", "charset", "method", "redirect", "referrer", "x"}
 _HEADER_VALS = re.compile(r"(xmlhttprequest|application/|text/|multipart|bearer|no-cache|"
                           r"same-origin|cors|utf-8|include|follow)", re.I)
+# UI kutubxona config maydonlari (SweetAlert, Toastr, Bootstrap, va h.k.) — tana maydoni emas
+_UI_LIB_KEYS = {"position", "timer", "toast", "icon", "title", "showconfirmbutton",
+                "showclosebutton", "showdenybutton", "showcancelbutton", "allowoutsideclick",
+                "confirmbutton", "cancelbuttontext", "customeclass", "animation", "timerprogressbar",
+                "allowescapekey", "draggable", "backdrop", "target", "container", "returnfocus",
+                "heightauto", "allowenterkey", "stoppropagation", "reversebuttons",
+                # Swal.fire / jQuery UI / Bootstrap konfiguratsiya kalitlari
+                "duration", "delay", "easing", "placement", "trigger", "html", "template",
+                "footer", "grow", "input", "inputvalue", "inputplaceholder", "inputlabel",
+                "confirmtext", "denytext", "canceltext", "closetext", "loaderhtml",
+                "iconcolor", "iconhtml", "background", "color", "width",
+                # ternary natijasi sifatida paydo bo'ladigan kalitlar (masalan data.success ? 'success' : 'error')
+                "success", "error", "warning", "info", "question"}
+_UI_LIB_VALS = re.compile(r"^(top-end|top-start|bottom-end|bottom-start|center|success|error|"
+                          r"warning|info|question|none|slide|fade|pop|true|false)$", re.I)
 
 
 def _extract_body_extras(blob, endpoint):
@@ -593,8 +608,12 @@ def _extract_body_extras(blob, endpoint):
         window = blob[max(0, i - 500):i + 700]
 
         def _ok(k, v):
-            return (not _DYNAMIC_KEYS.search(k) and k.lower() not in _HEADER_KEYS
-                    and not _HEADER_VALS.search(v) and len(extras) < 6)
+            kl = k.lower()
+            return (not _DYNAMIC_KEYS.search(k) and kl not in _HEADER_KEYS
+                    and kl not in _UI_LIB_KEYS
+                    and not _HEADER_VALS.search(v)
+                    and not _UI_LIB_VALS.match(v)
+                    and len(extras) < 6)
 
         for m in BODY_KV_RE.finditer(window):
             k, v = m.group(1), m.group(3)
@@ -632,11 +651,14 @@ def harvest_login_hints(tgt, progress=None, max_js=8):
     eps, seen = [], set()
 
     def _add_ep(p):
-        p = (p or "").split("?")[0]
-        low = p.lower()
-        if not (1 < len(p) < 120) or low in seen:
+        p = (p or "").strip()
+        # query parametrlar ichida muhim maydonlar bo'lishi mumkin (masalan ?action=login)
+        # shuning uchun FAQAT asset fayllarni va CDN'larni tashlaymiz, queryni saqlaymiz
+        base = p.split("?")[0]
+        low = base.lower()
+        if not (1 < len(base) < 120) or low in seen:
             return
-        # bundle/aktив fayllar va tashqi CDN'larни tashlab yuboramiz
+        # bundle/aktiv fayllar va tashqi CDN'larni tashlab yuboramiz
         if low.endswith((".js", ".css", ".png", ".jpg", ".svg", ".ico", ".woff", ".woff2", ".map")):
             return
         if low.startswith(("http://", "https://")) and urlparse(p).netloc != host:
@@ -666,25 +688,57 @@ def harvest_login_hints(tgt, progress=None, max_js=8):
         extras.update(_extract_body_extras(blob, e))
         if extras:
             break
+    # FormData ishlatilganini aniqlash — bu form encoding kerakligini bildiradi
+    # `new FormData(` yoki `FormData(` login endpointi yaqinida bo'lsa enc=form
+    preferred_enc = None
+    for e in eps[:3]:
+        name = e.rsplit("/", 1)[-1].split("?")[0] or e
+        for _idx in range(4):
+            _p = blob.find(name, _idx and (_p + len(name)))
+            if _p == -1:
+                break
+            win = blob[max(0, _p - 500):_p + 700]
+            if re.search(r"new\s+FormData\s*\(|FormData\s*\(", win):
+                preferred_enc = "form"
+                break
+        if preferred_enc:
+            break
+    # Agar query parametrlarda muhim maydonlar bo'lsa (masalan ?action=login),
+    # ularni extras sifatida qo'shamiz (server body va query ikkalasini ko'rishi uchun)
+    for e in eps[:3]:
+        if "?" in e:
+            from urllib.parse import parse_qs, urlparse as _up
+            qs = parse_qs(_up(e).query)
+            for qk, qv in qs.items():
+                kl = qk.lower()
+                if not _DYNAMIC_KEYS.search(qk) and kl not in _HEADER_KEYS and kl not in _UI_LIB_KEYS:
+                    extras.setdefault(qk, qv[0])
     if progress and (eps or ufs or pfs or extras):
         progress(f"JS'dan topildi: {len(eps)} endpoint, user={ufs[:3]} pass={pfs[:3]}"
-                 + (f", qo'shimcha maydonlar={extras}" if extras else ""))
-    return eps[:12], ufs, pfs, extras
+                 + (f", qo'shimcha maydonlar={extras}" if extras else "")
+                 + (f", encoding={preferred_enc}" if preferred_enc else ""))
+    return eps[:12], ufs, pfs, extras, preferred_enc
 
 
-def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pass_keys=None, extras=None):
+def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pass_keys=None,
+                       extras=None, preferred_enc=None):
     """API login endpointini topadi (SPA/REST). Saytning JS'idan olingan yo'llar birinchi
        sinaladi, so'ng umumiy ro'yxat. JSON va form-encoded ikkalasi tekshiriladi.
        extras — tanaga qo'shiladigan doimiy maydonlar (masalan action:'login').
+       preferred_enc — JS'dan aniqlangan encoding ('form' agar FormData ishlatilsa).
        {path, enc, user_keys, pass_keys, extras} yoki None qaytaradi."""
     from .access_verify import _login_attempt
     uks = list(dict.fromkeys((user_keys or []) + ["login", "username", "email", "user"]))
     pks = list(dict.fromkeys((pass_keys or []) + ["password", "pass", "parol"]))
     paths = list(dict.fromkeys((extra_paths or []) + JSON_LOGIN_PATHS))
     extras = extras or {}
+    # Encoding tartibini aniqlash: agar JS'da FormData ishlatilsa, form birinchi sinaladi
+    enc_order = ("form", "json") if preferred_enc == "form" else ("json", "form")
     for p in paths:
+        # query parametrlarni saqlash (masalan /api/auth.php?action=login)
+        base_p = p.split("?")[0]
         url = urljoin(tgt.base_url + "/", p.lstrip("/"))
-        for enc in ("json", "form"):
+        for enc in enc_order:
             try:
                 r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz", uks, pks, enc, extras)
             except Exception:  # noqa: BLE001
@@ -907,9 +961,10 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
     # SPA/REST ilovalar uchun API login — saytning JS'idan endpoint/maydonlarni topib,
     # JSON va form ikkalasini sinaymiz (HTML forma bo'lmasa ham ishlaydi — universal)
     if include_login:
-        hint_eps, hint_uf, hint_pf, hint_extras = harvest_login_hints(tgt, progress)
+        hint_eps, hint_uf, hint_pf, hint_extras, hint_enc = harvest_login_hints(tgt, progress)
         api_login = discover_api_login(tgt, progress, extra_paths=hint_eps,
-                                       user_keys=hint_uf, pass_keys=hint_pf, extras=hint_extras)
+                                       user_keys=hint_uf, pass_keys=hint_pf, extras=hint_extras,
+                                       preferred_enc=hint_enc)
         if api_login:
             eps.append({"type": "auth", "mode": "json", "path": api_login["path"],
                         "api_plan": api_login})

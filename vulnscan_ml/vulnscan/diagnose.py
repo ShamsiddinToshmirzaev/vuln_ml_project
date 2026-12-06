@@ -81,7 +81,7 @@ def diagnose(base_url, user=None, pw=None):
         print("    (login'ga oid inline JS topilmadi — tashqi bundle'da bo'lishi mumkin)")
 
     # 4) JS'dan topilgan hint'lar
-    eps, ufs, pfs, extras = harvest_login_hints(tgt)
+    eps, ufs, pfs, extras, pref_enc = harvest_login_hints(tgt)
 
     # 4b) Login so'rovi AYNAN qanday yuborilishini ko'rsatish — endpoint/loginForm atrofidagi
     #     JS kodни (fetch tanasi, headerlar, action maydoni) chop etamiz
@@ -129,7 +129,8 @@ def diagnose(base_url, user=None, pw=None):
                 print(f"    {p:28} [{enc:4}] -> XATO: {e}")
 
     # 6) Auto-aniqlash natijasi
-    plan = discover_api_login(tgt, extra_paths=eps, user_keys=ufs, pass_keys=pfs, extras=extras)
+    plan = discover_api_login(tgt, extra_paths=eps, user_keys=ufs, pass_keys=pfs, extras=extras,
+                              preferred_enc=pref_enc)
     print(f"\n[6] Avtomatik tanlangan API login: {plan or '(topilmadi)'}")
 
     # 7) To'g'ri cred bilan muvaffaqiyat imzosini ko'rish (ixtiyoriy)

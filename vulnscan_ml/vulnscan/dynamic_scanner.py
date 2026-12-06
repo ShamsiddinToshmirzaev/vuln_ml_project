@@ -9,6 +9,7 @@ tasniflaydi. Skaner faqat KUZATADI va XABAR BERADI: ma'lumotni o'zgartirmaydi,
 o'chirmaydi va nishon ilovadan tashqariga chiqmaydi. Ruxsatsiz tizimlarga
 qo'llash taqiqlanadi (pastdagi --i-have-authorization bayrog'iga qarang).
 """
+import re
 import time
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
@@ -30,8 +31,13 @@ SQLI_QUOTE = "1'"                  # sintaktik buzilish (xato belgisini qidirish
 BENIGN = "1"
 
 DEFAULT_LOGINS = [("admin", "admin"), ("admin", "password"), ("admin", "admin123"),
-                  ("root", "root"), ("root", "toor"), ("administrator", "administrator"),
-                  ("guest", "guest"), ("tomcat", "tomcat"), ("user", "user")]
+                  ("admin", "123456"), ("admin", "12345"), ("admin", "1234"), ("admin", "admin@123"),
+                  ("admin", "Admin@123"), ("admin", "P@ssw0rd"), ("admin", "changeme"), ("admin", "secret"),
+                  ("root", "root"), ("root", "toor"), ("root", "password"), ("root", "123456"),
+                  ("administrator", "administrator"), ("administrator", "password"),
+                  ("guest", "guest"), ("tomcat", "tomcat"), ("user", "user"), ("user", "password"),
+                  ("test", "test"), ("demo", "demo"), ("superadmin", "superadmin"),
+                  ("admin@example.com", "admin"), ("admin@admin.com", "admin123")]
 
 DEFAULT_HEADERS = {"User-Agent": "VulnScan-ML/1.0 (academic DAST scanner)"}
 
@@ -131,15 +137,50 @@ def check_sqli(tgt: Target, url, param, model, classes, res: ScanResult, thresho
     res.findings.append(finding)
 
 
+INPUT_RE = re.compile(r"<input\b[^>]*>", re.I)
+ATTR_RE = re.compile(r"""(\w+)\s*=\s*["']?([^"'\s>]+)""")
+
+
+def _input_attrs(tag):
+    return {k.lower(): v for k, v in ATTR_RE.findall(tag)}
+
+
+def detect_login_fields(tgt, login_url, user_field, pass_field, res=None):
+    """Login sahifasidan parol va login maydonlari nomini avtomatik aniqlaydi.
+    Topa olmasa, berilgan qiymatlarни qaytaradi."""
+    try:
+        r, _ = tgt.get(login_url)
+        html = r.text
+    except Exception:  # noqa: BLE001
+        return user_field, pass_field
+    inputs = [_input_attrs(t) for t in INPUT_RE.findall(html)]
+    pwd = next((a.get("name") for a in inputs if a.get("type", "").lower() == "password" and a.get("name")), None)
+    # login maydoni: nomi user/email/login ga o'xshash, yoki paroldан oldingi matn/email maydoni
+    hint = re.compile(r"(user|email|login|phone|account|uname)", re.I)
+    usr = next((a.get("name") for a in inputs if a.get("name") and hint.search(a.get("name", ""))
+                and a.get("type", "text").lower() in ("text", "email", "tel", "")), None)
+    if not usr:
+        usr = next((a.get("name") for a in inputs if a.get("name")
+                    and a.get("type", "text").lower() in ("text", "email", "tel", "")), None)
+    du, dp = usr or user_field, pwd or pass_field
+    if res is not None and (du != user_field or dp != pass_field):
+        res.log.append(f"login maydonlari avtomatik aniqlandi: user='{du}', pass='{dp}'")
+    return du, dp
+
+
 # --------------------------------------------------------------- Default credentials
-def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold, verify=True):
+def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold, verify=True, extra_creds=None):
+    # Login formasidagi maydon nomlarini avtomatik aniqlash (nishon boshqacha nomlagan bo'lsa ham ishlaydi)
+    user_field, pass_field = detect_login_fields(tgt, login_url, user_field, pass_field, res)
     try:
         base_r, base_t = tgt.post(login_url, {user_field: "zz_nouser_zz", pass_field: "zz_wrongpass_zz"})
     except requests.RequestException as e:
         res.log.append(f"login bazaviy so'rovi xato {login_url}: {e}")
         return
     classes_l = list(classes)
-    for u, p in DEFAULT_LOGINS:
+    # config'dan berilgan ilovaga xos hisoblar avval sinaladi, so'ng umumiy ro'yxat
+    creds = [tuple(c) for c in (extra_creds or [])] + DEFAULT_LOGINS
+    for u, p in creds:
         try:
             pr, pt = tgt.post(login_url, {user_field: u, pass_field: p})
         except requests.RequestException as e:
@@ -261,7 +302,7 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
         if t == "sqli":
             check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify, use_sqlmap=use_sqlmap)
         elif t == "auth":
-            check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"), model, classes, res, threshold, verify=verify)
+            check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"), model, classes, res, threshold, verify=verify, extra_creds=ep.get("creds"))
         elif t == "idor":
             check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others", [2, 3, 4, 5]), model, classes, res, threshold, verify=verify)
         if on_finding:

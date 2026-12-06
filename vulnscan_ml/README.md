@@ -124,6 +124,11 @@ python cli.py dynamic http://127.0.0.1:5001 --authorize --no-sqlmap # sqlmapsiz 
 ```
 Web-UI'da dinamik forma ostidagi "sqlmap bilan ham tasdiqlash" katagi (default belgilangan).
 
+> **Default Credentials nishonда topilmasa:** (1) skaner login formasidagi maydon nomlarini
+> (`username`/`password`, yoki `email`/`pwd` va h.k.) endi **avtomatik aniqlaydi**; (2) agar
+> ilovangizning standart login/paroli umumiy ro'yxatда bo'lmasa, endpoint konfiguratsiyasига
+> `"creds": [["admin","parol"]]` qo'shib, aniq sinab ko'rishingiz mumkin.
+
 ### IDOR va Default Credentials tasdiqlash
 Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGAN" deyiladi:
 - **Default Credentials**: noto'g'ri login bilan solishtirib — muvaffaqiyat indikatori

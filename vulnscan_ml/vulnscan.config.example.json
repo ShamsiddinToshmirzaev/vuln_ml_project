@@ -19,7 +19,7 @@
         "authorized": true,
         "endpoints": [
           {"type": "sqli", "path": "/search", "param": "q"},
-          {"type": "auth", "path": "/login", "user": "username", "pass": "password"},
+          {"type": "auth", "path": "/login", "user": "username", "pass": "password", "creds": [["admin", "admin"], ["admin", "mening_parolim"]]},
           {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]}
         ]
       }

@@ -117,6 +117,13 @@ def main():
     nt = sub.add_parser("notify-test", help="Sinov ogohlantirish yuborish (config/bayroqlar bo'yicha)")
     _add_notify_args(nt)
 
+    dg = sub.add_parser("diagnose", help="Login diagnostikasi: nishonda forma/endpoint/maydon/javoblarni ko'rsatadi "
+                                         "(default-cred aniqlanmaganda sababni topish uchun)")
+    dg.add_argument("url", help="nishon URL (masalan https://example.uz)")
+    dg.add_argument("--authorize", action="store_true", help="faqat ruxsat berilgan tizim ekanini tasdiqlash")
+    dg.add_argument("--user", default=None, help="to'g'ri login (muvaffaqiyat imzosini ko'rish uchun, ixtiyoriy)")
+    dg.add_argument("--pass", dest="pw", default=None, help="to'g'ri parol (ixtiyoriy)")
+
     a = ap.parse_args()
     if a.cmd == "static":
         from vulnscan.static_scanner import scan_path
@@ -199,6 +206,13 @@ def main():
         print("[*] Sinov ogohlantirishi yuborilmoqda ...")
         _notify(res, a)
         print("[*] Yuqorida [OK] ko'rsangiz — Telegram'ingizni tekshiring.")
+    elif a.cmd == "diagnose":
+        if not a.authorize:
+            print("[!] Diagnostika faqat SIZGA TEGISHLI yoki yozma ruxsat berilgan tizimlarda. "
+                  "Tasdiqlash uchun --authorize bayrog'ini qo'shing.")
+            return
+        from vulnscan.diagnose import diagnose
+        diagnose(a.url.rstrip("/"), user=a.user, pw=a.pw)
 
 
 if __name__ == "__main__":

@@ -413,6 +413,51 @@ def t_universal_spa():
             pass
 
 
+def t_ajax_form_creds():
+    print("\n[13] AJAX forma login: oddiy POST->sahifa, X-Requested-With->JSON (PHP uslubi)")
+    import tempfile
+    app_src = (
+        "from flask import Flask, request, jsonify\n"
+        "app=Flask(__name__)\n"
+        "PAGE=('<!doctype html><title>IT-Markaz | Login</title>'\n"
+        "      '<form method=POST action=\"/\"><input name=username><input name=password type=password>'\n"
+        "      '<button>Kirish</button></form>'+'x'*12000)\n"
+        "@app.route('/', methods=['GET','POST'])\n"
+        "def i():\n"
+        "    if request.method=='POST' and request.headers.get('X-Requested-With')=='XMLHttpRequest':\n"
+        "        if request.form.get('username')=='admin' and request.form.get('password')=='admin123':\n"
+        "            r=jsonify({'success':True,'message':'ok']); r.set_cookie('auth','1'); return r\n"
+        "        return jsonify({'success':False,'message':'Login yoki parol notogri'}),200\n"
+        "    return PAGE\n"
+        "app.run(port=5071)\n").replace("'ok']", "'ok'}")
+    f = tempfile.NamedTemporaryFile("w", suffix="_ajaxapp.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5071"
+        for _ in range(30):
+            try:
+                requests.get(base + "/", timeout=1); break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        dc = [x for x in res.findings if x.vuln_type == "default_credential" and x.confidence >= 0.95]
+        ok = any("admin123" in (x.details or {}).get("topilgan parol", "") for x in dc)
+        check("AJAX forma (X-Requested-With) orqali admin/admin123 TASDIQLANDI", ok and bool(dc),
+              f"{len(dc)} ta topildi")
+    except Exception as e:  # noqa: BLE001
+        check("AJAX forma default-cred", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -429,6 +474,7 @@ def main():
     t_csrf_creds()
     t_spa_json_creds()
     t_universal_spa()
+    t_ajax_form_creds()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

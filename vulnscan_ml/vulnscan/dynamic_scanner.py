@@ -559,6 +559,12 @@ EP_HINT_RE = re.compile(r"""["'](/[A-Za-z0-9_./?=-]*(?:login|auth|signin|sign_in
 FIELD_HINT_RE = re.compile(r"""["'](username|user_?name|user|login|email|e_?mail|phone|tel|account|"""
                            r"""uname|j_username|identifier|password|pass|passwd|parol|pwd|pword)["']""", re.I)
 PW_FIELD_RE = re.compile(r"(pass|pwd|pword|parol|passwd)", re.I)
+# fetch()/axios/$.ajax/XHR.open ichidagi URL'ni ajratib olish (endpoint nomi qanday bo'lsa ham)
+FETCH_URL_RE = re.compile(
+    r"""(?:fetch|axios\.post|axios\.get|axios|\$\.ajax|\$\.post|XMLHttpRequest[^;]{0,80}?\.open|url\s*:)"""
+    r"""\s*\(?\s*(?:["'`])([^"'`\s]+)(?:["'`])""", re.I)
+# AJAX login so'rovlari ko'pincha shu sarlavha bilan yuboriladi (PHP: $_SERVER['HTTP_X_REQUESTED_WITH'])
+AJAX_HEADERS = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/plain, */*"}
 
 
 def harvest_login_hints(tgt, progress=None, max_js=8):
@@ -582,10 +588,30 @@ def harvest_login_hints(tgt, progress=None, max_js=8):
             continue
     blob = "\n".join(texts)
     eps, seen = [], set()
+
+    def _add_ep(p):
+        p = (p or "").split("?")[0]
+        low = p.lower()
+        if not (1 < len(p) < 120) or low in seen:
+            return
+        # bundle/aktив fayllar va tashqi CDN'larни tashlab yuboramiz
+        if low.endswith((".js", ".css", ".png", ".jpg", ".svg", ".ico", ".woff", ".woff2", ".map")):
+            return
+        if low.startswith(("http://", "https://")) and urlparse(p).netloc != host:
+            return
+        seen.add(low); eps.append(p)
+
+    # 1) nomi login/auth/... ga o'xshash yo'llar
     for m in EP_HINT_RE.finditer(blob):
-        p = m.group(1).split("?")[0]
-        if 1 < len(p) < 120 and p.lower() not in seen:
-            seen.add(p.lower()); eps.append(p)
+        _add_ep(m.group(1))
+    # 2) fetch()/axios/$.ajax/XHR ichidagi HAQIQIY URL'lar (nomi qanday bo'lsa ham — masalan
+    #    'process.php', 'auth.php', '' (shu sahifa), '/' ...)
+    for m in FETCH_URL_RE.finditer(blob):
+        u = m.group(1)
+        if u in ("", "#"):
+            _add_ep("/")   # bo'sh URL -> shu sahifaga POST
+        elif not u.startswith(("http", "//", "{", "$", "`", "+")):
+            _add_ep(u if u.startswith("/") else "/" + u)
     ufs, pfs = [], []
     for m in FIELD_HINT_RE.finditer(blob):
         f = m.group(1)
@@ -677,7 +703,7 @@ def attempt_login(tgt, login_url, u, p, state):
         data = dict(state.get("hidden") or {})
         data[uf] = u
         data[pf] = p
-        return tgt.post(state["action"] or login_url, data)
+        return tgt.post(state["action"] or login_url, data, headers=dict(AJAX_HEADERS))
 
     try:
         r, dt = _post()

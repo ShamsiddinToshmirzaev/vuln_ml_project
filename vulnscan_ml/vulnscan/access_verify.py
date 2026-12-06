@@ -68,15 +68,17 @@ JSON_FAIL_RE = re.compile(
 
 def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
                    pass_keys=("password", "pass", "parol"), enc="json"):
-    """Login urinishi — JSON yoki form-encoded, bir nechta ehtimoliy maydon nomi bilan."""
+    """Login urinishi — JSON yoki form-encoded, bir nechta ehtimoliy maydon nomi bilan.
+       AJAX sarlavhasi (X-Requested-With) qo'shiladi — ko'p PHP/JS login'lar shuni talab qiladi."""
+    from .dynamic_scanner import AJAX_HEADERS
     body = {}
     for k in user_keys:
         body[k] = user
     for k in pass_keys:
         body[k] = pw
     if enc == "form":
-        return tgt.send("POST", url, data=body)
-    return tgt.send("POST", url, json=body)
+        return tgt.send("POST", url, data=body, headers=dict(AJAX_HEADERS))
+    return tgt.send("POST", url, json=body, headers=dict(AJAX_HEADERS))
 
 
 # eski nom bilan moslik

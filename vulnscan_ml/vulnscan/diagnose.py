@@ -6,8 +6,14 @@ javoblari chop etiladi. Faqat o'zingizga tegishli yoki ruxsat berilgan tizimlard
 """
 from urllib.parse import urljoin, urlparse
 
+import re
+
 from .dynamic_scanner import (Target, _input_attrs, _pick_password_form, fetch_login_form,
-                              harvest_login_hints, discover_api_login, INPUT_RE, JS_SRC_RE)
+                              harvest_login_hints, discover_api_login, INPUT_RE, JS_SRC_RE,
+                              INLINE_JS_RE, FORM_RE)
+
+LOGIN_JS_HINT = re.compile(r"(fetch|axios|\$\.ajax|\$\.post|XMLHttpRequest|addEventListener\(['\"]submit|"
+                           r"preventDefault|\.submit|password|login|signin|swal|FormData|\.php|action)", re.I)
 
 
 def _snip(s, n=240):
@@ -54,6 +60,25 @@ def diagnose(base_url, user=None, pw=None):
     print(f"\n[3] <script src> bundle'lar: {len(srcs)} ta")
     for s in srcs[:10]:
         print(f"    - {s}")
+
+    # 3b) Inline JS — login AYNAN qanday yuborilishini ko'rsatadi (eng muhim qism)
+    print("\n[3b] Inline <script> login mantig'i (fetch/axios/ajax/submit):")
+    forms = FORM_RE.findall(r.text)
+    for fa, _fi in forms[:3]:
+        print(f"    <form {fa.strip()[:160]}>")
+    shown = 0
+    for js in INLINE_JS_RE.findall(r.text):
+        if LOGIN_JS_HINT.search(js) and ("fetch" in js.lower() or "ajax" in js.lower()
+                                         or "axios" in js.lower() or "xmlhttprequest" in js.lower()
+                                         or "submit" in js.lower() or ".php" in js.lower()):
+            block = js.strip()
+            print("    " + "-" * 60)
+            print("    " + _snip(block, 900))
+            shown += 1
+            if shown >= 3:
+                break
+    if not shown:
+        print("    (login'ga oid inline JS topilmadi — tashqi bundle'da bo'lishi mumkin)")
 
     # 4) JS'dan topilgan hint'lar
     eps, ufs, pfs = harvest_login_hints(tgt)

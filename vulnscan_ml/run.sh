@@ -12,6 +12,5 @@ case "${1:-help}" in
   scan-static)  shift; python3 cli.py static "$@" ;;
   scan-dynamic) shift; python3 cli.py dynamic "$@" ;;
   benchmark)    python3 benchmark.py ;;
-  imbalance)    python3 imbalance_study.py "${@:2}" ;;
   *) echo "Foydalanish: ./run.sh {install|train|web|demo|secure|benchmark|scan-static <yo'l>|scan-dynamic <url> --authorize}";;
 esac

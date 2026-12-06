@@ -12,4 +12,3 @@ shap>=0.44            # explainability (dinamik model izohi); bo'lmasa taxminiy 
 bandit>=1.7           # benchmark_tools.py — an'anaviy SAST bilan taqqoslash
 # train_transformer.py (№3, ixtiyoriy) uchun alohida: pip install torch transformers
 # (ixtiyoriy) sqlmap: SQLi ni tashqi vosita bilan tasdiqlash -> pip install sqlmap
-imbalanced-learn>=0.11   # imbalance_study.py (muvozanatsiz ma'lumotlar tadqiqoti) uchun

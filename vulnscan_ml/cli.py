@@ -111,14 +111,8 @@ def main():
                   "tizimlarda ruxsat etiladi. Tasdiqlash uchun --authorize bayrog'ini qo'shing.")
             sys.exit(2)
         from vulnscan.dynamic_scanner import scan_target
-        if a.endpoints:
-            endpoints = json.load(open(a.endpoints, encoding="utf-8"))
-        else:
-            endpoints = [
-                {"type": "sqli", "path": "/search", "param": "q"},
-                {"type": "auth", "path": "/login", "user": "username", "pass": "password"},
-                {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]},
-            ]
+        # endpoints fayli berilmasa — None: skaner login sahifasi va boshqa nuqtalarni o'zi topadi
+        endpoints = json.load(open(a.endpoints, encoding="utf-8")) if a.endpoints else None
         res = scan_target(a.url, endpoints, threshold=a.threshold, delay=a.delay,
                           verify=not a.no_verify, use_sqlmap=not a.no_sqlmap,
                           brute=a.brute, max_attempts=a.max_attempts,

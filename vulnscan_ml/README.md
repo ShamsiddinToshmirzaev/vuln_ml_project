@@ -138,6 +138,17 @@ Login formasidagi maydon nomlari (`username`/`password`, `email`/`pwd`...) **avt
 Ilovaga xos aniq hisobni config'da ham berish mumkin: `"creds": [["admin","parol"]]`.
 Web-UI dinamik formasida "wordlist brute-force" katagi bor.
 
+Topilgan zaif hisob natijaда **ochiq ko'rsatiladi** (masalan `admin/admin`, "topilgan login/parol").
+
+### Login sahifasini avtomatik topish
+Endpointlar berilmasa (`--endpoints`siz, yoki web formada endpoints bo'sh), skaner nishonni
+o'zi tekshiradi: bosh sahifадаги parol formasi, umumiy login yo'llari (`/login`, `/signin`,
+`/admin`, `/wp-login.php` ...) va "login/signin" havolalari. Topilgан login sahifaси avtomatik
+skanerlanadi:
+```bash
+python cli.py dynamic http://127.0.0.1:5003 --authorize   # endpoints kerak emas — o'zi topadi
+```
+
 ### IDOR va Default Credentials tasdiqlash
 Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGAN" deyiladi:
 - **Default Credentials**: noto'g'ri login bilan solishtirib — muvaffaqiyat indikatori

@@ -168,11 +168,7 @@ def scan_dynamic():
     delay = float(request.form.get("delay", 0.0))
     raw = request.form.get("endpoints", "").strip()
     try:
-        endpoints = json.loads(raw) if raw else [
-            {"type": "sqli", "path": "/search", "param": "q"},
-            {"type": "auth", "path": "/login", "user": "username", "pass": "password"},
-            {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]},
-        ]
+        endpoints = json.loads(raw) if raw else None  # bo'sh -> skaner o'zi topadi
     except json.JSONDecodeError as e:
         return render_template("result.html", error=f"Endpointlar JSON xato: {e}")
     try:
@@ -278,11 +274,7 @@ def scan_dynamic_stream():
     threshold = float(request.form.get("threshold", 0.6))
     raw = request.form.get("endpoints", "").strip()
     try:
-        endpoints = json.loads(raw) if raw else [
-            {"type": "sqli", "path": "/search", "param": "q"},
-            {"type": "auth", "path": "/login", "user": "username", "pass": "password"},
-            {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]},
-        ]
+        endpoints = json.loads(raw) if raw else None  # bo'sh -> skaner o'zi topadi
     except json.JSONDecodeError as e:
         return jsonify({"error": f"Endpointlar JSON xato: {e}"}), 400
     use_sqlmap = request.form.get("use_sqlmap") == "1"

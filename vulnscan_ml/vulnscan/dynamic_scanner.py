@@ -168,6 +168,68 @@ def detect_login_fields(tgt, login_url, user_field, pass_field, res=None):
     return du, dp
 
 
+LOGIN_PATHS = ["/login", "/signin", "/sign-in", "/log-in", "/admin", "/admin/login",
+               "/auth/login", "/account/login", "/accounts/login/", "/users/sign_in",
+               "/user/login", "/session/new", "/administrator", "/wp-login.php", "/api/login"]
+LINK_HREF_RE = re.compile(r"""<a\b[^>]*href\s*=\s*["']([^"'#>]+)["'][^>]*>(.*?)</a>""", re.I | re.S)
+
+
+def _has_password_form(html):
+    return any(_input_attrs(t).get("type", "").lower() == "password" for t in INPUT_RE.findall(html))
+
+
+def discover_login(tgt, progress=None):
+    """Login sahifasini avtomatik topadi. Topilган nisbiy yo'lni (masalan '/login') qaytaradi."""
+    base = tgt.base_url + "/"
+    # 1) Bosh sahifaning o'zidа parol formasi bormi
+    try:
+        r = tgt.s.get(base, timeout=tgt.timeout, allow_redirects=True)
+        if _has_password_form(r.text):
+            return "/"
+        home_html = r.text
+    except Exception:  # noqa: BLE001
+        home_html = ""
+    # 2) Umumiy login yo'llarini sinab ko'rish
+    for path in LOGIN_PATHS:
+        try:
+            rr = tgt.s.get(urljoin(base, path.lstrip("/")), timeout=tgt.timeout, allow_redirects=True)
+            if rr.status_code < 400 and _has_password_form(rr.text):
+                if progress:
+                    progress(f"login sahifasi topildi: {path}")
+                return path
+        except Exception:  # noqa: BLE001
+            continue
+    # 3) Bosh sahifadagi "login/signin" havolalarini kuzatish
+    for href, text in LINK_HREF_RE.findall(home_html):
+        if re.search(r"(log\s*-?in|sign\s*-?in|kirish|admin)", href + " " + text, re.I):
+            try:
+                rr = tgt.s.get(urljoin(base, href), timeout=tgt.timeout, allow_redirects=True)
+                if rr.status_code < 400 and _has_password_form(rr.text):
+                    from urllib.parse import urlparse as _up
+                    p = _up(rr.url).path or href
+                    if progress:
+                        progress(f"login sahifasi topildi (havola orqali): {p}")
+                    return p
+            except Exception:  # noqa: BLE001
+                continue
+    return None
+
+
+def _auto_endpoints(tgt, res=None, progress=None):
+    """endpoints berilmagan bo'lsa — nishondan avtomatik tuzadi (login topish + umumiy guess'lar)."""
+    eps = []
+    login = discover_login(tgt, progress)
+    if login:
+        eps.append({"type": "auth", "path": login})
+        if res is not None:
+            res.log.append(f"login sahifasi avtomatik topildi: {login}")
+    else:
+        eps.append({"type": "auth", "path": "/login"})  # fallback
+    eps += [{"type": "sqli", "path": "/search", "param": "q"},
+            {"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]}]
+    return eps
+
+
 # --------------------------------------------------------------- Default credentials
 LOCKOUT_RE = re.compile(r"(too many|locked|lockout|rate.?limit|try again later|ko'p urinish|bloklandi)", re.I)
 
@@ -217,9 +279,11 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
             except Exception as e:  # noqa: BLE001
                 res.log.append(f"default-cred tasdiqlash xatosi: {e}")
         if v["confirmed"] or ml_flag:
-            _emit_access_finding(res, "default_credential", f"{login_url} [{u}/***]",
-                                 f"standart hisob '{u}' bilan kirish muvaffaqiyatli", prob, classes, ml_flag, v,
-                                 extra={"urinilgan hisob": f"{u}/***"})
+            _emit_access_finding(res, "default_credential", f"{login_url} [{u}/{p}]",
+                                 f"standart hisob '{u}' '{p}' paroli bilan kirish muvaffaqiyatli",
+                                 prob, classes, ml_flag, v,
+                                 extra={"topilgan login": u, "topilgan parol": p,
+                                        "maydonlar": f"{user_field} / {pass_field}"})
             break   # topildi — qolgan kombinatsiyalarni sinamaymiz
 
 
@@ -310,6 +374,11 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
     classes = model.classes_
     tgt = Target(base_url, delay=delay)
     res = ScanResult("dynamic", base_url)
+    # endpoints berilmagan bo'lsa — nishondan avtomatik topish (login sahifasi va h.k.)
+    if not endpoints:
+        if progress:
+            progress("endpointlar avtomatik aniqlanmoqda ...")
+        endpoints = _auto_endpoints(tgt, res, progress)
     seen = 0
     for ep in endpoints:
         url = urljoin(tgt.base_url + "/", ep["path"].lstrip("/"))

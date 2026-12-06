@@ -521,6 +521,110 @@ def t_query_param_formdata():
             pass
 
 
+def t_root_login_redirect():
+    """Bosh sahifada login formasi — redirect bilan dashboard'ga o'tish."""
+    print("\n[15] Bosh sahifada (/) login + redirect dashboard'ga")
+    import tempfile
+    app_src = (
+        "from flask import Flask, request, jsonify, redirect\n"
+        "app=Flask(__name__)\n"
+        "PAGE=('<!doctype html><html><title>Panel</title>'\n"
+        "      '<form method=POST action=\"/\"><input name=username>'\n"
+        "      '<input name=password type=password><button>Kirish</button></form>'+'x'*11000)\n"
+        "DASH='<!doctype html><html><title>Dashboard</title><a href=/logout>Chiqish</a><p>Xush kelibsiz</p></html>'\n"
+        "@app.route('/', methods=['GET','POST'])\n"
+        "def index():\n"
+        "    if request.method=='POST':\n"
+        "        if request.form.get('username')=='admin' and request.form.get('password')=='admin':\n"
+        "            r=redirect('/dashboard')\n"
+        "            r.set_cookie('sess','ok'); return r\n"
+        "        return PAGE\n"
+        "    return PAGE\n"
+        "@app.route('/dashboard')\n"
+        "def dash(): return DASH\n"
+        "@app.route('/logout')\n"
+        "def lo(): return redirect('/')\n"
+        "app.run(port=5073)\n"
+    )
+    f = tempfile.NamedTemporaryFile("w", suffix="_rootlogin.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5073"
+        for _ in range(30):
+            try:
+                requests.get(base + "/", timeout=1); break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        dc = [x for x in res.findings if x.vuln_type == "default_credential" and x.confidence >= 0.95]
+        ok = any("admin" in (x.details or {}).get("topilgan login", "") for x in dc)
+        check("Bosh sahifada login: admin/admin TASDIQLANDI", ok and bool(dc),
+              f"{len(dc)} ta topildi")
+    except Exception as e:  # noqa: BLE001
+        check("Bosh sahifada login default-cred", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
+def t_redirect_to_login():
+    """Bosh sahifa /login ga redirect qiladi."""
+    print("\n[16] Bosh sahifa → /login ga redirect")
+    import tempfile
+    app_src = (
+        "from flask import Flask, request, redirect, make_response\n"
+        "app=Flask(__name__)\n"
+        "LOGIN=('<!doctype html><html><title>Tizimga kirish</title>'\n"
+        "       '<form method=POST action=/login><input name=login>'\n"
+        "       '<input name=parol type=password><button>Kirish</button></form>'+'x'*11000)\n"
+        "@app.route('/')\n"
+        "def index(): return redirect('/login')\n"
+        "@app.route('/login', methods=['GET','POST'])\n"
+        "def lo():\n"
+        "    if request.method=='POST':\n"
+        "        if request.form.get('login')=='admin' and request.form.get('parol')=='admin':\n"
+        "            r=make_response(redirect('/home'))\n"
+        "            r.set_cookie('auth','1'); return r\n"
+        "    return LOGIN\n"
+        "@app.route('/home')\n"
+        "def home(): return 'Bosh sahifa'\n"
+        "app.run(port=5074)\n"
+    )
+    f = tempfile.NamedTemporaryFile("w", suffix="_redirlogin.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5074"
+        for _ in range(30):
+            try:
+                requests.get(base + "/login", timeout=1); break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        dc = [x for x in res.findings if x.vuln_type == "default_credential" and x.confidence >= 0.95]
+        ok = any("admin" in (x.details or {}).get("topilgan login", "") for x in dc)
+        check("Redirect /login: admin/admin TASDIQLANDI", ok and bool(dc),
+              f"{len(dc)} ta topildi")
+    except Exception as e:  # noqa: BLE001
+        check("Redirect login default-cred", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -539,6 +643,8 @@ def main():
     t_universal_spa()
     t_ajax_form_creds()
     t_query_param_formdata()
+    t_root_login_redirect()
+    t_redirect_to_login()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

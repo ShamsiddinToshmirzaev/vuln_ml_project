@@ -446,8 +446,10 @@ def detect_login_fields(tgt, login_url, user_field, pass_field, res=None):
 
 
 LOGIN_PATHS = ["/login", "/signin", "/sign-in", "/log-in", "/admin", "/admin/login",
-               "/auth/login", "/account/login", "/accounts/login/", "/users/sign_in",
-               "/user/login", "/session/new", "/administrator", "/wp-login.php", "/api/login"]
+               "/auth/login", "/auth", "/account/login", "/accounts/login/", "/users/sign_in",
+               "/user/login", "/session/new", "/administrator", "/wp-login.php", "/api/login",
+               "/panel", "/panel/login", "/cp", "/manage", "/kirish", "/tizim",
+               "/dashboard", "/dashboard/login", "/cms", "/cms/login"]
 LINK_HREF_RE = re.compile(r"""<a\b[^>]*href\s*=\s*["']([^"'#>]+)["'][^>]*>(.*?)</a>""", re.I | re.S)
 
 
@@ -456,11 +458,19 @@ def _has_password_form(html):
 
 
 def discover_login(tgt, progress=None):
-    """Login sahifasini avtomatik topadi. Topilган nisbiy yo'lni (masalan '/login') qaytaradi."""
+    """Login sahifasini avtomatik topadi. Topilgan nisbiy yo'lni (masalan '/login') qaytaradi."""
     base = tgt.base_url + "/"
-    # 1) Bosh sahifaning o'zidа parol formasi bormi
+    # 1) Bosh sahifaning o'zida parol formasi bormi
     try:
         r = tgt.s.get(base, timeout=tgt.timeout, allow_redirects=True)
+        final_url = r.url
+        # Agar bosh sahifa login sahifasiga redirect qilsa — shu sahifani qaytaramiz
+        if r.history and _has_password_form(r.text):
+            redir_path = urlparse(final_url).path or "/"
+            if redir_path != "/":
+                if progress:
+                    progress(f"bosh sahifa login'ga redirect qildi: {redir_path}")
+                return redir_path
         if _has_password_form(r.text):
             return "/"
         home_html = r.text
@@ -476,9 +486,9 @@ def discover_login(tgt, progress=None):
                 return path
         except Exception:  # noqa: BLE001
             continue
-    # 3) Bosh sahifadagi "login/signin" havolalarini kuzatish
+    # 3) Bosh sahifadagi "login/signin/kirish/admin/panel" havolalarini kuzatish
     for href, text in LINK_HREF_RE.findall(home_html):
-        if re.search(r"(log\s*-?in|sign\s*-?in|kirish|admin)", href + " " + text, re.I):
+        if re.search(r"(log\s*-?in|sign\s*-?in|kirish|admin|panel|tizim|dashboard)", href + " " + text, re.I):
             try:
                 rr = tgt.s.get(urljoin(base, href), timeout=tgt.timeout, allow_redirects=True)
                 if rr.status_code < 400 and _has_password_form(rr.text):
@@ -549,13 +559,20 @@ def fetch_login_form(tgt, login_url):
 JSON_LOGIN_PATHS = ["/api/login", "/api/auth/login", "/api/v1/login", "/api/v1/auth/login",
                     "/api/auth", "/api/signin", "/api/account/login", "/api/users/login",
                     "/api/user/login", "/auth/login", "/api/token", "/api/session",
-                    "/login", "/api/authenticate", "/api/v1/auth"]
+                    "/login", "/api/authenticate", "/api/v1/auth",
+                    # PHP uslubidagi login yo'llari
+                    "/api/auth.php", "/auth.php", "/login.php", "/admin/auth.php",
+                    "/ajax/login", "/ajax/auth", "/process_login", "/do_login",
+                    # CMS va panel login'lari
+                    "/admin/api/login", "/panel/api/login", "/cms/api/login",
+                    "/api/admin/login", "/api/panel/login"]
 
 
 JS_SRC_RE = re.compile(r"""<script[^>]+src\s*=\s*["']([^"']+)["']""", re.I)
 INLINE_JS_RE = re.compile(r"<script[^>]*>(.*?)</script>", re.I | re.S)
 EP_HINT_RE = re.compile(r"""["'](/[A-Za-z0-9_./?=-]*(?:login|auth|signin|sign_in|authenticate|"""
-                        r"""session|token|account/login|users?/login)[A-Za-z0-9_./-]*)["']""", re.I)
+                        r"""session|token|account/login|users?/login|do_login|process_login|"""
+                        r"""kirish|panel|admin)[A-Za-z0-9_./?=-]*)["']""", re.I)
 FIELD_HINT_RE = re.compile(r"""["'](username|user_?name|user|login|email|e_?mail|phone|tel|account|"""
                            r"""uname|j_username|identifier|password|pass|passwd|parol|pwd|pword)["']""", re.I)
 PW_FIELD_RE = re.compile(r"(pass|pwd|pword|parol|passwd)", re.I)

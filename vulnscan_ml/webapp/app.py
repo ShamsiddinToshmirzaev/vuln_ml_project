@@ -361,9 +361,18 @@ def scan_dynamic_stream():
         return jsonify({"error": f"Endpointlar JSON xato: {e}"}), 400
     use_sqlmap = request.form.get("use_sqlmap") == "1"
     brute = request.form.get("brute") == "1"
+    cookie = request.form.get("cookie", "").strip() or None
+    login = None
+    if request.form.get("login_url", "").strip():
+        login = {"url": request.form["login_url"].strip(),
+                 "user": request.form.get("login_user", "").strip(),
+                 "pass": request.form.get("login_pass", "").strip(),
+                 "user_field": request.form.get("login_user_field", "").strip() or "username",
+                 "pass_field": request.form.get("login_pass_field", "").strip() or "password"}
     return _stream_scan(lambda progress, on_finding:
                         scan_target(url, endpoints, threshold=threshold, model=dynamic_model(),
-                                    progress=progress, on_finding=on_finding, use_sqlmap=use_sqlmap, brute=brute),
+                                    progress=progress, on_finding=on_finding, use_sqlmap=use_sqlmap,
+                                    brute=brute, cookie=cookie, login=login),
                         notifier=_build_notifier())
 
 

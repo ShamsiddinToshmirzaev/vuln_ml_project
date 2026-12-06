@@ -84,6 +84,21 @@ password = "P@ssw0rd123"'></textarea>
       SQLi ni tashqi vosita <b>sqlmap</b> bilan ham tasdiqlash (aniqroq, lekin sekinroq).</label>
     <label class="check"><input type="checkbox" name="brute" value="1">
       Default-cred uchun <b>wordlist brute-force</b> (ko'proq hisob sinaladi; lockout aniqlansa to'xtaydi).</label>
+    <details style="margin-top:10px">
+      <summary style="cursor:pointer;color:var(--muted);font-size:12.5px">🔐 Autentifikatsiya (login ortidagi sahifalarni crawl)</summary>
+      <label>Cookie (tayyor sessiya)</label>
+      <input type="text" name="cookie" placeholder="session=abc123; token=xyz">
+      <div class="muted" style="font-size:11.5px;margin:4px 0">— yoki skaner o'zi login qilsin:</div>
+      <div class="row">
+        <div><label>Login URL</label><input type="text" name="login_url" placeholder="/login"></div>
+        <div><label>Login</label><input type="text" name="login_user" placeholder="admin"></div>
+        <div><label>Parol</label><input type="text" name="login_pass" placeholder="admin"></div>
+      </div>
+      <div class="row">
+        <div><label>User maydoni</label><input type="text" name="login_user_field" placeholder="username"></div>
+        <div><label>Parol maydoni</label><input type="text" name="login_pass_field" placeholder="password"></div>
+      </div>
+    </details>
     {{ notify_fields() }}
     <button type="submit">Dinamik skanni ishga tushirish</button>
   </form>

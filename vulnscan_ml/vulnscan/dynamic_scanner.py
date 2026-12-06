@@ -72,6 +72,27 @@ class Target:
         r = self.s.request(method.upper(), url, timeout=self.timeout, allow_redirects=False, **kw)
         return r, time.time() - t0
 
+    def set_cookies(self, cookie_str):
+        """'a=b; c=d' ko'rinishidagi cookie'larni sessiyaga qo'shadi (login ortidagi crawl uchun)."""
+        for part in (cookie_str or "").split(";"):
+            if "=" in part:
+                k, v = part.split("=", 1)
+                self.s.cookies.set(k.strip(), v.strip())
+
+    def login(self, login_url, user_field, pass_field, user, pw):
+        """Login qilib, sessiya cookie'sini saqlaydi. (ok, xabar) qaytaradi."""
+        full = urljoin(self.base_url + "/", login_url.lstrip("/")) if not login_url.startswith("http") else login_url
+        try:
+            r = self.s.post(full, data={user_field: user, pass_field: pw},
+                            timeout=self.timeout, allow_redirects=True)
+        except requests.RequestException as e:
+            return False, f"login so'rovi xato: {e}"
+        has_cookie = bool(self.s.cookies)
+        from .features import FAIL_RE, SUCCESS_RE
+        ok = has_cookie or bool(SUCCESS_RE.search(r.text)) or (r.status_code in (301, 302, 303)) \
+            or not FAIL_RE.search(r.text)
+        return ok, ("sessiya ochildi" if has_cookie else f"javob status {r.status_code}")
+
 
 def build_injector(tgt, url, ep):
     """Berilgan nuqtaга (query/body/header/json) `value` joylaydigan funksiya qaytaradi.
@@ -593,7 +614,7 @@ def _classify(obs, expected, model, classes, res, threshold, location, evidence)
 
 def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progress=None, on_finding=None,
                 verify=True, use_sqlmap=False, brute=False, max_attempts=500,
-                credlist=None, userlist=None, passlist=None) -> ScanResult:
+                credlist=None, userlist=None, passlist=None, cookie=None, login=None) -> ScanResult:
     """endpoints — tekshiriladigan nuqtalar ro'yxati, har biri lug'at:
         {"type":"sqli","path":"/search","param":"q"}
         {"type":"auth","path":"/login","user":"username","pass":"password"}
@@ -603,6 +624,18 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
     classes = model.classes_
     tgt = Target(base_url, delay=delay)
     res = ScanResult("dynamic", base_url)
+    # Autentifikatsiya: login ortidagi sahifalarni cookie/sessiya bilan crawl qilish uchun
+    if cookie:
+        tgt.set_cookies(cookie)
+        res.log.append("cookie o'rnatildi (autentifikatsiyali crawl)")
+        if progress:
+            progress("cookie bilan autentifikatsiya qilindi")
+    if login and login.get("url"):
+        ok, msg = tgt.login(login["url"], login.get("user_field", "username"),
+                            login.get("pass_field", "password"), login.get("user", ""), login.get("pass", ""))
+        res.log.append(f"login ({login['url']}): {'OK' if ok else 'muvaffaqiyatsiz'} — {msg}")
+        if progress:
+            progress(f"login: {'OK' if ok else 'muvaffaqiyatsiz'} — himoyalangan sahifalar crawl qilinadi")
     # endpoints berilmagan bo'lsa — nishondan avtomatik topish (login sahifasi va h.k.)
     if not endpoints:
         if progress:

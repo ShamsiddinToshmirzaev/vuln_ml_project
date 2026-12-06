@@ -89,6 +89,12 @@ def main():
                    help="SQLi ni sqlmap bilan tasdiqlashni o'chirish (default: yoqilgan, sekinroq)")
     d.add_argument("--sqlmap-crawl", type=int, metavar="DEPTH", nargs="?", const=2, default=None,
                    help="Butun saytni sqlmap --crawl bilan kezib chuqur tekshirish (DEPTH, default 2; sekin)")
+    d.add_argument("--cookie", help="sessiya cookie (login ortidagi sahifalarni crawl uchun), 'a=b; c=d'")
+    d.add_argument("--login-url", help="avval login qilish uchun URL (himoyalangan sahifalarni crawl uchun)")
+    d.add_argument("--login-user", help="login foydalanuvchi nomi")
+    d.add_argument("--login-pass", help="login parol")
+    d.add_argument("--login-user-field", default="username", help="login forma foydalanuvchi maydoni (default username)")
+    d.add_argument("--login-pass-field", default="password", help="login forma parol maydoni (default password)")
     d.add_argument("--brute", action="store_true",
                    help="default-cred uchun wordlist bo'yicha (cheklangan) brute-force yoqish")
     d.add_argument("--max-attempts", type=int, default=500, help="brute-force urinishlar chegarasi (default 500)")
@@ -123,10 +129,15 @@ def main():
         from vulnscan.dynamic_scanner import scan_target
         # endpoints fayli berilmasa — None: skaner login sahifasi va boshqa nuqtalarni o'zi topadi
         endpoints = json.load(open(a.endpoints, encoding="utf-8")) if a.endpoints else None
+        login = None
+        if a.login_url:
+            login = {"url": a.login_url, "user": a.login_user or "", "pass": a.login_pass or "",
+                     "user_field": a.login_user_field, "pass_field": a.login_pass_field}
         res = scan_target(a.url, endpoints, threshold=a.threshold, delay=a.delay,
                           verify=not a.no_verify, use_sqlmap=not a.no_sqlmap,
                           brute=a.brute, max_attempts=a.max_attempts,
                           credlist=a.credlist, userlist=a.userlist, passlist=a.passlist,
+                          cookie=a.cookie, login=login,
                           progress=lambda m: print("   ", m))
         _print(res)
         _crawl_cmd = res.stats.get("sqlmap_crawl_buyrug'i")

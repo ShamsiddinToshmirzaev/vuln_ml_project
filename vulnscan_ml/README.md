@@ -122,6 +122,10 @@ Tekshiruv: operator-injection (`$ne` vs `$eq` javob farqi, auth bypass) va error
 - **Butun-sayt sqlmap crawl:** har dinamik skan natijasiga tayyor `sqlmap --crawl=2 --forms`
   buyrug'i qo'shiladi (mustaqil chuqur tekshirish uchun). CLI'da `--sqlmap-crawl [DEPTH]` bilan
   skaner uni o'zi ishga tushiradi (sekin).
+- **Autentifikatsiyali crawl (login ortidagi sahifalar):** skaner avval login qiladi yoki
+  tayyor cookie oladi, sessiyani saqlaydi va **himoyalangan sahifalarni** ham crawl/skan qiladi.
+  CLI: `--login-url /login --login-user admin --login-pass admin` yoki `--cookie "session=..."`.
+  Web-UI'da dinamik formaдagi "🔐 Autentifikatsiya" bo'limida.
 - **DBMS fingerprint:** orqa baza turi (MySQL/PostgreSQL/SQLite/MSSQL/Oracle) xato matnidan aniqlanadi.
 - **WAF aniqlash:** payload bloklansa (403/406/429 yoki "mod_security/cloudflare/blocked") belgilanadi.
 - **PoC (takrorlash) curl:** har tasdiqlangan SQLi uchun tayyor `curl` buyrug'i hisobotда.

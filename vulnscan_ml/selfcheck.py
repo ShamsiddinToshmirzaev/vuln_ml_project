@@ -317,6 +317,49 @@ def t_csrf_creds():
             pass
 
 
+def t_spa_json_creds():
+    print("\n[11] SPA/JSON API login'da default-credential aniqlash")
+    import tempfile
+    app_src = (
+        "from flask import Flask, request, jsonify\n"
+        "app=Flask(__name__)\n"
+        "@app.route('/')\n"
+        "def h(): return '<!doctype html><title>IT-Markaz | Login</title><div id=app></div>'\n"
+        "@app.route('/api/login', methods=['POST'])\n"
+        "def a():\n"
+        "    d=request.get_json(silent=True) or {}\n"
+        "    if d.get('login')=='admin' and d.get('password')=='admin123':\n"
+        "        return jsonify({'success':True,'access_token':'eyJhbGciOiJIUzI1NiJ9.ADMIN.sig','role':'admin'})\n"
+        "    return jsonify({'success':False,'error':'Login yoki parol notogri'}),401\n"
+        "app.run(port=5041)\n")
+    f = tempfile.NamedTemporaryFile("w", suffix="_spaapp.py", delete=False)
+    f.write(app_src); f.close()
+    proc = subprocess.Popen([sys.executable, "-I", f.name],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ))
+    try:
+        import requests
+        base = "http://127.0.0.1:5041"
+        for _ in range(30):
+            try:
+                requests.get(base + "/", timeout=1); break
+            except requests.RequestException:
+                time.sleep(0.3)
+        from vulnscan.dynamic_scanner import scan_target
+        res = scan_target(base, None, use_sqlmap=False)
+        dc = [x for x in res.findings if x.vuln_type == "default_credential" and x.confidence >= 0.95]
+        ok = any("admin123" in (x.details or {}).get("topilgan parol", "") for x in dc)
+        check("JSON API (SPA) admin/admin123 TASDIQLANDI", ok and bool(dc),
+              f"{len(dc)} ta JSON API default-cred topildi")
+    except Exception as e:  # noqa: BLE001
+        check("SPA JSON default-cred", False, str(e))
+    finally:
+        proc.terminate()
+        try:
+            os.unlink(f.name)
+        except OSError:
+            pass
+
+
 def main():
     print("=" * 60)
     print("  VulnScan-ML — o'z-o'zini tekshirish")
@@ -331,6 +374,7 @@ def main():
     t_auth_sqli()
     t_idor()
     t_csrf_creds()
+    t_spa_json_creds()
     print("\n" + "=" * 60)
     total, passed = len(results), sum(results)
     print(f"  NATIJA: {passed}/{total} tekshiruv o'tdi")

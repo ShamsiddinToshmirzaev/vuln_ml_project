@@ -210,6 +210,14 @@ Xuddi SQLi kabi, bular ham ML belgilagач mustaqil tekshiriladi va "TASDIQLANGA
     `admin/admin123` kabi haqiqiy default hisoblar aniqlanadi (ilgari token yuborilmagani
     uchun topilmas edi). Maydon nomlari nostandart bo'lsa ham (`login`/`pass`, `j_username`)
     avtomatik aniqlanadi.
+  - **SPA / JSON API login (muhim):** zamonaviy saytlar login'ni HTML forma emas, balki
+    JavaScript orqali JSON API ga yuboradi (masalan `POST /api/login` body `{"login":"...",
+    "password":"..."}`). Skaner umumiy JSON login endpointlarini (`/api/login`, `/api/auth/login`,
+    `/api/v1/login`, `/api/signin`, ...) avtomatik topadi va JSON tanasida bir nechta maydon
+    nomi (`login`/`username`/`email` + `password`/`pass`/`parol`) bilan standart hisoblarni
+    sinaydi. Muvaffaqiyat: token/JWT/`success:true`/role qaytishi, status farqi (200 va 401),
+    yangi sessiya yoki xato xabarining yo'qolishi bilan tasdiqlanadi. Shu sabab SPA
+    (React/Vue/Angular) saytlardagi `admin/admin123` kabi hisoblar ham aniqlanadi.
 - **IDOR / BOLA (kengaytirilgan):** bir nechta injeksiya nuqtasi — **query** (`?id=N`),
   **yo'l/path** (`/users/N`, `/api/orders/N`), body/JSON/header. Qo'shni ID'lar avtomatik
   hosil qilinadi (own±1, 1,2,3,...). Tasdiqlash usullari: begona-obyekt, rad-etilmagan,

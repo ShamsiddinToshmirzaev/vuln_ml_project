@@ -55,6 +55,56 @@ def verify_default_creds(tgt, login_url, user_field, pass_field, user, pw):
     return {"confirmed": len(techniques) >= 2, "techniques": techniques, "count": len(techniques)}
 
 
+# ---------------------------------------------------------------- JSON API login (SPA)
+# Muvaffaqiyat: token/jwt/success/role qaytishi. Xato: error/invalid/false.
+TOKEN_RE = re.compile(
+    r"(\"?(access_?token|token|jwt|id_?token|refresh_?token|api_?key|session)\"?\s*[:=]\s*\"?[\w.\-]{8,}"
+    r"|\"(success|authenticated|ok|isauth\w*)\"\s*:\s*true"
+    r"|\"(role|roles|user|userId|user_id|data)\"\s*:)", re.I)
+JSON_FAIL_RE = re.compile(
+    r"(\"?(error|message|detail|msg)\"?\s*[:=].{0,50}(invalid|incorrect|wrong|failed|denied|unauthor|not\s*found|xato|noto)"
+    r"|\"(success|ok|authenticated)\"\s*:\s*false)", re.I)
+
+
+def _json_login(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
+                pass_keys=("password", "pass", "parol")):
+    """JSON API login urinishi — bir nechta ehtimoliy maydon nomi bilan (SPA/REST uchun)."""
+    body = {}
+    for k in user_keys:
+        body[k] = user
+    for k in pass_keys:
+        body[k] = pw
+    return tgt.send("POST", url, json=body)
+
+
+def verify_default_creds_json(tgt, url, user, pw):
+    """JSON API login'да standart hisob ishlaydimi — mustaqil tekshiradi."""
+    techniques = []
+    try:
+        bad, _ = _json_login(tgt, url, _rand(), _rand())
+        good, _ = _json_login(tgt, url, user, pw)
+    except Exception:  # noqa: BLE001
+        return {"confirmed": False, "techniques": [], "count": 0}
+    gb, bb = good.text or "", bad.text or ""
+    # 1) Status farqi: to'g'ri login 200/201, noto'g'risi 401/400/403/422
+    if good.status_code in (200, 201) and bad.status_code in (400, 401, 403, 422):
+        techniques.append(("status-farqi", f"to'g'ri={good.status_code}, noto'g'ri={bad.status_code}"))
+    # 2) Token/JWT faqat to'g'ri loginда
+    if TOKEN_RE.search(gb) and not TOKEN_RE.search(bb):
+        techniques.append(("token/jwt", "to'g'ri loginда token/jwt/sessiya qaytdi"))
+    # 3) Xato xabari yo'qolishi
+    if JSON_FAIL_RE.search(bb) and not JSON_FAIL_RE.search(gb):
+        techniques.append(("xato-yo'qoldi", "noto'g'ri loginда xato, to'g'risida yo'q"))
+    # 4) Yangi sessiya cookie faqat to'g'ri loginда
+    if (bool(good.cookies) or "set-cookie" in {k.lower() for k in good.headers}) and \
+       not (bool(bad.cookies) or "set-cookie" in {k.lower() for k in bad.headers}):
+        techniques.append(("sessiya", "to'g'ri loginда sessiya cookie o'rnatildi"))
+    # 5) Javob sezilarli farq qiladi
+    if _sim(gb, bb) < 0.85 and good.status_code < 500:
+        techniques.append(("javob-farqi", f"o'xshashlik={_sim(gb, bb):.2f}"))
+    return {"confirmed": len(techniques) >= 2, "techniques": techniques, "count": len(techniques)}
+
+
 # ---------------------------------------------------------------- IDOR
 # Maxfiy (shaxsiy) ma'lumot belgilari — begona obyektda topilsa IDOR ehtimoli yuqori
 SENSITIVE_RE = re.compile(

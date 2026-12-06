@@ -509,6 +509,69 @@ def fetch_login_form(tgt, login_url):
     return action_url, hidden, uf, pf
 
 
+JSON_LOGIN_PATHS = ["/api/login", "/api/auth/login", "/api/v1/login", "/api/v1/auth/login",
+                    "/api/auth", "/api/signin", "/api/account/login", "/api/users/login",
+                    "/api/user/login", "/auth/login", "/api/token", "/api/session",
+                    "/login", "/api/authenticate", "/api/v1/auth"]
+
+
+def discover_api_login(tgt, progress=None):
+    """SPA/REST ilovalarда JSON login API endpointini topadi (HTML forma bo'lmasa).
+       Topilган nisbiy yo'lni qaytaradi yoki None."""
+    from .access_verify import _json_login
+    for p in JSON_LOGIN_PATHS:
+        url = urljoin(tgt.base_url + "/", p.lstrip("/"))
+        try:
+            r, _ = _json_login(tgt, url, "zz_probe_zz", "zz_probe_zz")
+        except Exception:  # noqa: BLE001
+            continue
+        ct = r.headers.get("content-type", "").lower()
+        body0 = (r.text or "").lstrip()[:1]
+        # endpoint mavjud va JSON qayta ishlaydi (noto'g'ri login -> 400/401/403/422/200 json)
+        if r.status_code in (200, 201, 400, 401, 403, 422) and ("json" in ct or body0 in "{["):
+            if progress:
+                progress(f"JSON login API topildi: {p} (status {r.status_code})")
+            return p
+    return None
+
+
+def check_default_creds_api(tgt: Target, api_path, model, classes, res: ScanResult, threshold,
+                            extra_creds=None, credlist=None, userlist=None, passlist=None,
+                            brute=False, max_attempts=500, progress=None):
+    """JSON API login'да (SPA) standart hisoblarni tekshiradi."""
+    from .access_verify import verify_default_creds_json, _json_login
+    from .wordlists import build_candidates
+    url = urljoin(tgt.base_url + "/", api_path.lstrip("/"))
+    creds = build_candidates(extra_creds, credlist, userlist, passlist, brute, max_attempts)
+    res.log.append(f"JSON API default-cred: {len(creds)} nomzad sinaladi ({api_path})")
+    classes_l = list(classes)
+    try:
+        base_r, _ = _json_login(tgt, url, "zz_nouser_zz", "zz_wrongpass_zz")
+    except requests.RequestException:
+        return
+    tried = 0
+    for u, p in creds:
+        tried += 1
+        if progress and tried % 25 == 0:
+            progress(f"JSON default-cred urinish {tried}/{len(creds)} ...")
+        try:
+            pr, _ = _json_login(tgt, url, u, p)
+        except requests.RequestException:
+            continue
+        if pr.status_code == 429 or LOCKOUT_RE.search(pr.text or ""):
+            res.log.append(f"JSON default-cred: urinishlarни cheklash aniqlandi ({tried}), to'xtatildi")
+            break
+        v = verify_default_creds_json(tgt, url, u, p)
+        if v["confirmed"]:
+            prob = [0.0] * len(classes_l)
+            prob[classes_l.index("default_credential")] = 0.99
+            _emit_access_finding(res, "default_credential", f"{api_path} [JSON API: {u}/{p}]",
+                                 f"JSON API login — standart hisob '{u}'/'{p}' bilan kirish muvaffaqiyatli",
+                                 prob, classes, False, v,
+                                 extra={"topilgan login": u, "topilgan parol": p, "turi": "JSON API (SPA)"})
+            break
+
+
 def attempt_login(tgt, login_url, u, p, state):
     """CSRF/yashirin maydonlar bilan bitta login urinishi. state — urinishlar orasida qayta
        ishlatiladigan lug'at (token keshi). CSRF xatosida tokenni yangilab qayta urinadi.
@@ -670,6 +733,13 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
         eps.append({"type": "auth", "path": login})
         if res is not None:
             res.log.append(f"login sahifasi avtomatik topildi: {login}")
+    # SPA/REST ilovalar uchun JSON login API ni ham qidiramiz (HTML forma bo'lmasa ham)
+    if include_login:
+        api_login = discover_api_login(tgt, progress)
+        if api_login:
+            eps.append({"type": "auth", "path": api_login, "mode": "json"})
+            if res is not None:
+                res.log.append(f"JSON login API avtomatik topildi: {api_login}")
     # formalar/havolalardan parametrlarni topish (shu crawl'da IDOR nomzodlari ham yig'iladi)
     idor_cands = []
     params = discover_params(tgt, progress, seeds=seeds, idor_out=idor_cands)
@@ -761,6 +831,10 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
             tgt, login_url, "zz_nouser_zz", "zz_wrongpass_zz", login_state)
     except requests.RequestException as e:
         res.log.append(f"login bazaviy so'rovi xato {login_url}: {e}")
+        return
+    # Login nuqtasi umuman mavjud emas (404) yoki forma topilmadi — behuda 100+ urinishdan saqlanamiz
+    if base_r.status_code == 404:
+        res.log.append(f"default-cred: {login_url} mavjud emas (404) — o'tkazib yuborildi")
         return
     if login_state.get("hidden"):
         res.log.append(f"login formasida {len(login_state['hidden'])} ta yashirin maydon "
@@ -954,12 +1028,20 @@ def _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_
         if t == "sqli":
             check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify, use_sqlmap=use_sqlmap, ep=ep)
         elif t == "auth":
-            check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"),
-                                 model, classes, res, threshold, verify=verify, extra_creds=ep.get("creds"),
-                                 credlist=ep.get("credlist", credlist), userlist=ep.get("userlist", userlist),
-                                 passlist=ep.get("passlist", passlist),
-                                 brute=ep.get("brute", brute), max_attempts=ep.get("max_attempts", max_attempts),
-                                 progress=progress)
+            if ep.get("mode") == "json":
+                check_default_creds_api(tgt, ep["path"], model, classes, res, threshold,
+                                        extra_creds=ep.get("creds"),
+                                        credlist=ep.get("credlist", credlist), userlist=ep.get("userlist", userlist),
+                                        passlist=ep.get("passlist", passlist),
+                                        brute=ep.get("brute", brute), max_attempts=ep.get("max_attempts", max_attempts),
+                                        progress=progress)
+            else:
+                check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"),
+                                     model, classes, res, threshold, verify=verify, extra_creds=ep.get("creds"),
+                                     credlist=ep.get("credlist", credlist), userlist=ep.get("userlist", userlist),
+                                     passlist=ep.get("passlist", passlist),
+                                     brute=ep.get("brute", brute), max_attempts=ep.get("max_attempts", max_attempts),
+                                     progress=progress)
         elif t == "idor":
             check_idor(tgt, url, ep.get("param", "id"), ep.get("own", 1), ep.get("others"),
                        model, classes, res, threshold, verify=verify, where=ep.get("where", "query"))

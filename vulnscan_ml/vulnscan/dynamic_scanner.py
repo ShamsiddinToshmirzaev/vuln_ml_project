@@ -1200,6 +1200,160 @@ def discover_php_pathinfo_sqli(tgt, progress=None):
     return found
 
 
+def discover_target_url_sqli(tgt, progress=None):
+    """UNIVERSAL: sqlmap uslubida — target URL ning O'ZINI tahlil qilib, barcha
+    mumkin bo'lgan injection nuqtalarini topadi. Hardcoded ro'yxatlarga tayanmaydi.
+
+    Strategiya:
+    1) URL query parametrlari → har birini sinash
+    2) URL path segmentlari → har birini sinash (raqam va so'z segmentlar)
+    3) PHP path-info → .php dan keyingi barcha segmentlar
+    4) Formalar (POST) → sahifadagi formalarning barcha maydonlari
+    5) URL fragmentlari → turli kombinatsiyalar bilan zondlash
+
+    Bu funksiya boshqa discover_* funksiyalari topmagan narsalarni topadi,
+    chunki u target URL ni to'g'ridan-to'g'ri tahlil qiladi."""
+    from .features import SQL_ERROR_RE
+    found = []
+    seen = set()
+
+    parsed = urlparse(tgt.base_url)
+    base_scheme_host = f"{parsed.scheme}://{parsed.netloc}"
+    path = parsed.path or "/"
+    segments = [s for s in path.split("/") if s]
+
+    def _add(ep_path, param, where, method="GET", **extra):
+        key = (ep_path.split("?")[0], param, where)
+        if key not in seen:
+            seen.add(key)
+            entry = {"type": "sqli", "path": ep_path, "param": param,
+                     "where": where, "method": method}
+            if where == "path":
+                entry["path_segment"] = extra.get("path_segment", param)
+            entry.update(extra)
+            found.append(entry)
+
+    # ===== 1) Query parametrlari (URL'da berilgan) =====
+    if parsed.query:
+        for p in parse_qs(parsed.query):
+            _add(path, p, "query")
+
+    # ===== 2) Barcha path segmentlarini injection uchun sinash =====
+    # Sqlmap xuddi shu ishni qiladi: har bir segmentni almashtirib tekshiradi
+    # Faqat mavjud (200/301/302 javob bergan) segmentlar
+    if len(segments) >= 2:
+        for i, seg in enumerate(segments):
+            # Raqamli segmentlar — klassik ID injection
+            if seg.isdigit():
+                full_path = "/" + "/".join(segments)
+                _add(full_path, seg, "path", path_segment=seg)
+                continue
+
+            # So'zli segmentlar — PHP path-info yoki framework routing
+            # Faqat .php dan keyin yoki REST-uslubidagi yo'llarda sinash
+            # (aks holda /css/style kabi static fayllar ham sinab ko'riladi)
+            is_after_php = any(segments[j].lower().endswith(".php") for j in range(i))
+            is_rest_like = any(k in segments for k in ("api", "v1", "v2", "v3", "rest"))
+            is_dynamic_seg = seg.lower() not in (
+                "css", "js", "img", "images", "static", "assets", "fonts",
+                "media", "uploads", "public", "vendor", "node_modules",
+                "wp-content", "wp-includes", "wp-admin",
+            ) and not seg.startswith(".")
+
+            if (is_after_php or is_rest_like or seg.isdigit()) and is_dynamic_seg:
+                full_path = "/" + "/".join(segments)
+                _add(full_path, seg, "path", path_segment=seg)
+
+    # ===== 3) Sahifani yuklash va undagi barcha injection nuqtalarini topish =====
+    try:
+        r, _ = tgt.get(tgt.base_url)
+        html = r.text or ""
+        status = r.status_code
+    except Exception:  # noqa: BLE001
+        html, status = "", 0
+
+    if status and status not in (404, 405, 501):
+        # 3a) Sahifadagi formalar — BARCHA input maydonlarini sinash
+        for form_attrs, fm in FORM_RE.findall(html):
+            attrs = {k.lower(): v for k, v in re.findall(r"""(\w+)\s*=\s*["']?([^"'\s>]+)""", form_attrs)}
+            action = attrs.get("action", "")
+            method = attrs.get("method", "get").upper()
+            if action:
+                action_url = urlparse(urljoin(tgt.base_url + "/", action))
+                form_path = action_url.path
+            else:
+                form_path = path
+            where = "body" if method == "POST" else "query"
+
+            for inp in INPUT_RE.findall(fm):
+                a = _input_attrs(inp)
+                inp_type = a.get("type", "text").lower()
+                name = a.get("name", "")
+                if not name:
+                    continue
+                # password, hidden va boshqa maydonlar ham sinash (sqlmap barchasini sinaydi)
+                if inp_type in ("submit", "button", "file", "image", "reset"):
+                    continue
+                _add(form_path, name, where, method)
+
+        # 3b) Sahifadagi select/textarea maydonlari ham
+        for sel_match in re.findall(r'<(?:select|textarea)\b[^>]*name\s*=\s*["\']?([^"\'>\s]+)', html, re.I):
+            # form action ni olish qiyin, shuning uchun joriy sahifa path ishlatiladi
+            _add(path, sel_match, "body", "POST")
+
+        # 3c) SQL xatosi allaqachon bormi tekshirish (passiv detection)
+        if SQL_ERROR_RE.search(html):
+            if progress:
+                progress(f"⚠️ Target sahifada SQL xatosi aniqlandi! ({tgt.base_url})")
+
+        # 3d) Sahifadagi havolalardan parametrli URL'larni yig'ish
+        for href, _ in LINK_HREF_RE.findall(html):
+            if not href or href.startswith(("mailto:", "javascript:", "tel:", "#")):
+                continue
+            if href.startswith(("http://", "https://")):
+                u = urlparse(href)
+                if u.netloc != parsed.netloc:
+                    continue
+            else:
+                u = urlparse(urljoin(tgt.base_url + "/", href))
+            # Query parametrlari
+            for p in parse_qs(u.query):
+                _add(u.path, p, "query")
+            # PHP path-info segmentlari
+            php_m = PHP_PATHINFO_RE.search(u.path or "")
+            if php_m:
+                for seg in php_m.group(2).split("/"):
+                    if seg:
+                        _add(u.path, seg, "path", path_segment=seg)
+            # Raqamli path segmentlari
+            path_segs = [s for s in (u.path or "").split("/") if s]
+            for seg in path_segs:
+                if seg.isdigit():
+                    _add(u.path, seg, "path", path_segment=seg)
+
+    # ===== 4) Target URL'ga qo'shimcha query parametrlarni zondlash =====
+    # Sahifada forma bo'lmasa ham, ommaviy parametrlar bilan sinash
+    common_params = ["id", "page", "cat", "dir", "action", "search", "q",
+                     "user", "name", "file", "view", "type", "sort", "order",
+                     "filter", "limit", "offset", "lang", "ref", "token"]
+    for cp in common_params:
+        test_url = tgt.base_url + ("&" if parsed.query else "?") + cp + "=1"
+        try:
+            r2, _ = tgt.get(test_url)
+            if r2.status_code not in (404, 405, 501):
+                # Parametr qabul qilinganini aniqlash: javob farqi bormi
+                if html and r2.text and r2.text != html:
+                    _add(path, cp, "query")
+                elif not html and r2.status_code in (200, 301, 302):
+                    _add(path, cp, "query")
+        except Exception:  # noqa: BLE001
+            continue
+
+    if progress and found:
+        progress(f"Universal URL tahlil: {len(found)} ta injection nuqtasi aniqlandi")
+    return found
+
+
 def discover_header_sqli(tgt, url=None, progress=None):
     """Sarlavha orqali SQLi — ba'zi backendlar X-Forwarded-For, Referer, User-Agent ni
     to'g'ridan-to'g'ri SQL so'roviga qo'shadi. Bosh sahifada tekshiriladi."""
@@ -1418,6 +1572,16 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
        include_login/include_nosqli — 2-bosqichda (sessiya bilan) qayta zondlashni o'tkazib
        yuborish uchun (ular autentifikatsiyaga bog'liq emas, 1-bosqichda bajarilgan)."""
     eps = []
+
+    # ===== UNIVERSAL: target URL'ni sqlmap uslubida tahlil qilish (ENG BIRINCHI) =====
+    # Hardcoded ro'yxatlarga tayanmasdan, URL'ning o'zini parchalab injection nuqtalarini topadi
+    target_url_eps = discover_target_url_sqli(tgt, progress)
+    if target_url_eps:
+        eps += target_url_eps
+        if res is not None:
+            res.log.append(f"Universal URL tahlil: {len(target_url_eps)} ta injection nuqtasi: "
+                           + ", ".join(f"{e['path']}[{e['param']},{e['where']}]" for e in target_url_eps[:10]))
+
     login = discover_login(tgt, progress) if include_login else None
     if login:
         eps.append({"type": "auth", "path": login})

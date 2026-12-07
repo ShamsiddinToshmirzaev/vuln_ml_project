@@ -25,6 +25,16 @@ admin:administrator
 admin:
 admin:admin1
 admin:admin12345
+admin:Admin1234
+admin:Admin123
+admin:Admin12345
+admin:Password1
+admin:Password123
+admin:1q2w3e4r
+admin:1qaz2wsx
+admin:zaq1xsw2
+admin:Pa$$w0rd
+admin:p@ssw0rd
 admin:nimda
 admin:password123
 admin:test

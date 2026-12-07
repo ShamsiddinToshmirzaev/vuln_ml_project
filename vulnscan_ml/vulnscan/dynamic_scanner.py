@@ -33,11 +33,29 @@ BENIGN = "1"
 DEFAULT_LOGINS = [("admin", "admin"), ("admin", "password"), ("admin", "admin123"),
                   ("admin", "123456"), ("admin", "12345"), ("admin", "1234"), ("admin", "admin@123"),
                   ("admin", "Admin@123"), ("admin", "P@ssw0rd"), ("admin", "changeme"), ("admin", "secret"),
+                  ("admin", "Admin1234"), ("admin", "Admin123"), ("admin", "Admin12345"),
+                  ("admin", "admin1234"), ("admin", "password123"), ("admin", "Password123"),
+                  ("admin", "Password1"), ("admin", "Passw0rd"), ("admin", "qwerty"), ("admin", "qwerty123"),
+                  ("admin", "letmein"), ("admin", "welcome"), ("admin", "welcome1"), ("admin", "Welcome1"),
+                  ("admin", "abc123"), ("admin", "monkey"), ("admin", "master"), ("admin", "dragon"),
+                  ("admin", "login"), ("admin", "princess"), ("admin", "admin1"), ("admin", "admin2"),
+                  ("admin", "root"), ("admin", "toor"), ("admin", "pass"), ("admin", "test"),
+                  ("admin", "guest"), ("admin", "master"), ("admin", "access"), ("admin", "shadow"),
+                  ("admin", "1q2w3e"), ("admin", "1q2w3e4r"), ("admin", "1qaz2wsx"), ("admin", "zaq1xsw2"),
+                  ("admin", "Pa$$w0rd"), ("admin", "p@ssw0rd"), ("admin", "passw0rd"),
                   ("root", "root"), ("root", "toor"), ("root", "password"), ("root", "123456"),
+                  ("root", "root123"), ("root", "Root1234"), ("root", "admin"),
                   ("administrator", "administrator"), ("administrator", "password"),
-                  ("guest", "guest"), ("tomcat", "tomcat"), ("user", "user"), ("user", "password"),
-                  ("test", "test"), ("demo", "demo"), ("superadmin", "superadmin"),
-                  ("admin@example.com", "admin"), ("admin@admin.com", "admin123")]
+                  ("administrator", "Admin1234"), ("administrator", "admin123"),
+                  ("guest", "guest"), ("tomcat", "tomcat"), ("tomcat", "s3cret"),
+                  ("manager", "manager"), ("manager", "manager1"),
+                  ("user", "user"), ("user", "password"), ("user", "user123"), ("user", "User1234"),
+                  ("test", "test"), ("test", "test123"), ("test", "Test1234"),
+                  ("demo", "demo"), ("demo", "demo123"),
+                  ("superadmin", "superadmin"), ("superadmin", "admin123"),
+                  ("operator", "operator"), ("support", "support"),
+                  ("admin@example.com", "admin"), ("admin@admin.com", "admin123"),
+                  ("admin@example.com", "Admin1234"), ("admin@example.com", "password")]
 
 DEFAULT_HEADERS = {"User-Agent": "VulnScan-ML/1.0 (academic DAST scanner)"}
 

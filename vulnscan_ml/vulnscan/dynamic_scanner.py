@@ -1722,16 +1722,28 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
             seen_paths = {_sig(e) for e in endpoints}
             auth_eps = list(endpoints) + [e for e in auth_eps if _sig(e) not in seen_paths]
         else:
-            # OPTIMALLASHTIRISH: ommaviy endpointlar 1-bosqichda allaqachon tekshirilgan
-            # (natija autentifikatsiyaga bog'liq emas) — faqat login ortida YANGI ochilganlarni
-            # qayta tekshiramiz. Bu takroriy og'ir tasdiqlashlarni (har biri ~o'nlab so'rov) tejaydi.
+            # 2-bosqichda sessiya bilan qayta tekshirish:
+            # - auth/nosqli endpointlar o'tkazib yuboriladi (1-bosqichda bajarilgan)
+            # - sqli/idor endpointlar QAYTA tekshiriladi (sessiya bilan yangi natija berishi mumkin)
             pass1_sigs = {_sig(e) for e in endpoints}
-            skipped = len(auth_eps)
-            auth_eps = [e for e in auth_eps if _sig(e) not in pass1_sigs]
-            skipped -= len(auth_eps)
+            # 1-bosqichdagi sqli endpointlarni 2-bosqichga ham qo'shish (sessiya bilan qayta sinash)
+            pass1_sqli_eps = [e for e in endpoints if e.get("type") == "sqli"]
+            skipped = 0
+            new_eps = []
+            for e in auth_eps:
+                if _sig(e) in pass1_sigs and e.get("type") in ("auth", "nosqli"):
+                    skipped += 1
+                else:
+                    new_eps.append(e)
+            # 1-bosqichdagi sqli endpointlarni sessiya bilan qayta tekshirish uchun qo'shish
+            new_sigs = {_sig(e) for e in new_eps}
+            for e in pass1_sqli_eps:
+                if _sig(e) not in new_sigs:
+                    new_eps.append(e)
+            auth_eps = new_eps
             if progress and skipped:
-                progress(f"2-bosqich: {skipped} ta ommaviy endpoint o'tkazib yuborildi "
-                         f"(1-bosqichda tekshirilgan) — {len(auth_eps)} ta yangi tekshiriladi")
+                progress(f"2-bosqich: {skipped} ta auth/nosqli endpoint o'tkazib yuborildi "
+                         f"— {len(auth_eps)} ta (yangi + qayta sqli) tekshiriladi")
         before = len(res.findings)
         seen = _run_endpoints(tgt, auth_eps, model, classes, res, threshold, progress, on_finding,
                               verify, use_sqlmap, brute, max_attempts, credlist, userlist, passlist, seen)

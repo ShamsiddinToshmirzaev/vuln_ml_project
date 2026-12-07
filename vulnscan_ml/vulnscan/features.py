@@ -83,9 +83,18 @@ STATIC_HANDCRAFTED_NAMES = ["max_entropy", "max_literal_len", "has_sql_kw", "has
 # MODEL 2: dinamik (HTTP zond) belgilari
 # ---------------------------------------------------------------------------
 SQL_ERROR_RE = re.compile(
-    r"(sql syntax|mysql_fetch|ORA-\d{5}|sqlite3?\.|SQLITE_ERROR|unterminated quoted string|"
-    r"pg_query|PostgreSQL.*ERROR|syntax error at or near|Unclosed quotation mark|ODBC|"
-    r"SQLSTATE|near \".*\": syntax error|unrecognized token|You have an error in your SQL)", re.I)
+    r"(sql syntax|mysql_fetch|mysqli_|mysql_num_rows|mysql_query|"
+    r"ORA-\d{4,5}|sqlite3?\.|SQLITE_ERROR|unterminated quoted string|"
+    r"pg_query|pg_exec|PostgreSQL.*ERROR|PSQLException|syntax error at or near|"
+    r"Unclosed quotation mark|Microsoft OLE DB|System\.Data\.SqlClient|ODBC SQL Server|"
+    r"SQLSTATE\[|SQLSTATE|near \".*\": syntax error|unrecognized token|"
+    r"You have an error in your SQL|MariaDB|MySqlException|"
+    r"java\.sql\.SQLException|JDBC|PDOException|"
+    r"quoted string not properly terminated|SQL command not properly ended|"
+    r"invalid input syntax for|mssql_query|unterminated string|"
+    r"Incorrect syntax near|Conversion failed when converting|"
+    r"Column count doesn.t match|Table.*doesn.t exist|"
+    r"Unknown column|Duplicate entry.*for key|ODBC)", re.I)
 SUCCESS_RE = re.compile(r"(logout|log out|chiqish|dashboard|welcome|xush kelibsiz|my account|profil|admin panel)", re.I)
 FAIL_RE = re.compile(r"(invalid|incorrect|wrong|failed|noto'g'ri|xato|denied|unauthori[sz]ed|forbidden|not found|topilmadi|login required)", re.I)
 

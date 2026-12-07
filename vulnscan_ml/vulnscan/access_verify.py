@@ -78,17 +78,23 @@ JSON_FAIL_RE = re.compile(
     r"|\"(success|ok|authenticated)\"\s*:\s*false)", re.I)
 
 
+def _post_body(tgt, url, body, enc):
+    """Body'ni server'ga yuboradi (JSON yoki form-encoded)."""
+    from .dynamic_scanner import AJAX_HEADERS
+    if enc == "form":
+        return tgt.send("POST", url, data=body, headers=dict(AJAX_HEADERS))
+    return tgt.send("POST", url, json=body, headers=dict(AJAX_HEADERS))
+
+
 def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
                    pass_keys=("password", "pass", "parol"), enc="json", extras=None,
                    single_key=False):
     """Login urinishi — JSON yoki form-encoded, bir nechta ehtimoliy maydon nomi bilan.
        extras — tanaga qo'shiladigan doimiy maydonlar (masalan {'action':'login'}), JS'dan olingan.
-       single_key=True — faqat birinchi user_key va pass_key yuboriladi (aniqlanganidan keyin).
+       single_key=True — faqat birinchi user_key va pass_key yuboriladi.
        AJAX sarlavhasi (X-Requested-With) qo'shiladi — ko'p PHP/JS login'lar shuni talab qiladi."""
-    from .dynamic_scanner import AJAX_HEADERS
     body = dict(extras or {})
     if single_key:
-        # Faqat birinchi (aniqlangan) kalitni yuborish — server uchun toza so'rov
         body[user_keys[0]] = user
         body[pass_keys[0]] = pw
     else:
@@ -96,9 +102,63 @@ def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", 
             body[k] = user
         for k in pass_keys:
             body[k] = pw
-    if enc == "form":
-        return tgt.send("POST", url, data=body, headers=dict(AJAX_HEADERS))
-    return tgt.send("POST", url, json=body, headers=dict(AJAX_HEADERS))
+    return _post_body(tgt, url, body, enc)
+
+
+def _cascade_login(tgt, url, user, pw, user_keys, pass_keys, enc, extras=None):
+    """UNIVERSAL login urinishi — 3 strategiya ketma-ket:
+       1) Barcha kalitlar bilan (ko'p server qabul qiladi)
+       2) Har bir user_key alohida (strict serverlar uchun)
+       3) Faqat birinchi kalit bilan
+       Muvaffaqiyatli javob qaytaradi yoki eng yaxshi natijani.
+       (response, used_uk, used_pk) qaytaradi."""
+    extras = extras or {}
+
+    # ---- Strategiya 1: barcha kalitlar bilan ----
+    try:
+        r, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc, extras)
+        if r.status_code in (200, 201, 302, 303):
+            return r, user_keys[0], pass_keys[0]
+        # 401/403 — server so'rovni qabul qildi, faqat hisob noto'g'ri
+        if r.status_code in (401, 403):
+            return r, user_keys[0], pass_keys[0]
+        # 400 lekin "field required" emas — qabul qilindi
+        if r.status_code == 400:
+            body_low = (r.text or "").lower()
+            if not any(w in body_low for w in ("required", "talab", "kerak", "mandatory")):
+                return r, user_keys[0], pass_keys[0]
+    except Exception:  # noqa: BLE001
+        pass
+
+    # ---- Strategiya 2: har bir user_key alohida ----
+    best_r, best_uk, best_pk = None, user_keys[0], pass_keys[0]
+    for uk in user_keys:
+        for pk in pass_keys[:2]:  # birinchi 2 ta pass_key yetarli
+            try:
+                r, _ = _login_attempt(tgt, url, user, pw, [uk], [pk], enc, extras, single_key=True)
+            except Exception:  # noqa: BLE001
+                continue
+            # Muvaffaqiyat — darhol qaytarish
+            if r.status_code in (200, 201, 302, 303):
+                return r, uk, pk
+            # 401/403 — server qabul qildi, hisob noto'g'ri (lekin kalit to'g'ri!)
+            if r.status_code in (401, 403):
+                return r, uk, pk
+            # 400 lekin "required" emas — shu kalit ishlaydi
+            if r.status_code == 400:
+                body_low = (r.text or "").lower()
+                if not any(w in body_low for w in ("required", "talab", "kerak", "mandatory")):
+                    if not best_r or best_r.status_code >= 500:
+                        best_r, best_uk, best_pk = r, uk, pk
+            # 422 — qabul qilindi amma validatsiya xatosi
+            if r.status_code == 422 and (not best_r or best_r.status_code >= 500):
+                best_r, best_uk, best_pk = r, uk, pk
+
+    if best_r:
+        return best_r, best_uk, best_pk
+    # Hech narsa ishlamadi — strategiya 1 natijasini qaytarish
+    r, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc, extras)
+    return r, user_keys[0], pass_keys[0]
 
 
 # eski nom bilan moslik
@@ -109,13 +169,16 @@ def _json_login(tgt, url, user, pw, user_keys=("login", "username", "email", "us
 
 def verify_default_creds_json(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
                               pass_keys=("password", "pass", "parol"), enc="json", extras=None):
-    """API login'да (JSON yoki form) standart hisob ishlaydimi — mustaqil tekshiradi."""
+    """API login'да (JSON yoki form) standart hisob ishlaydimi — mustaqil tekshiradi.
+       UNIVERSAL: avval cascade_login bilan to'g'ri kalit juftligini topib, so'ng tekshiradi."""
     techniques = []
     try:
-        bad, _ = _login_attempt(tgt, url, _rand(), _rand(), user_keys, pass_keys, enc, extras,
-                                single_key=True)
-        good, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc, extras,
-                                 single_key=True)
+        # Noto'g'ri hisob — cascade orqali
+        bad, bad_uk, bad_pk = _cascade_login(tgt, url, _rand(), _rand(),
+                                              list(user_keys), list(pass_keys), enc, extras)
+        # To'g'ri hisob — xuddi shu kalitlar bilan
+        good, good_uk, good_pk = _cascade_login(tgt, url, user, pw,
+                                                 list(user_keys), list(pass_keys), enc, extras)
     except Exception:  # noqa: BLE001
         return {"confirmed": False, "techniques": [], "count": 0}
     gb, bb = good.text or "", bad.text or ""
@@ -152,7 +215,8 @@ def verify_default_creds_json(tgt, url, user, pw, user_keys=("login", "username"
     if SUCCESS_RE.search(gb) and not SUCCESS_RE.search(bb):
         techniques.append(("success-indikator", "muvaffaqiyat belgisi topildi"))
     # 1 ta texnika yetarli
-    return {"confirmed": len(techniques) >= 1, "techniques": techniques, "count": len(techniques)}
+    return {"confirmed": len(techniques) >= 1, "techniques": techniques, "count": len(techniques),
+            "used_keys": (good_uk, good_pk)}
 
 
 # ---------------------------------------------------------------- IDOR

@@ -24,10 +24,8 @@ def verify_default_creds(tgt, login_url, user_field, pass_field, user, pw):
     """Standart login/parol haqiqatan kirgizadimi — mustaqil tekshiradi.
     Natija: {confirmed, techniques:[(nom, dalil)]}."""
     techniques = []
-    # CSRF/yashirin maydonlar bilan: har bir urinish uchun tokenni yangilaymiz (bir martalik
-    # tokenlar uchun ham ishlashi uchun). attempt_login login sahifasini olib token qo'shadi.
+    from .dynamic_scanner import attempt_login
     try:
-        from .dynamic_scanner import attempt_login
         bad_r, _, _, _ = attempt_login(tgt, login_url, _rand(), _rand(), {})
         good_r, _, _, _ = attempt_login(tgt, login_url, user, pw, {})
     except Exception:  # noqa: BLE001
@@ -48,11 +46,25 @@ def verify_default_creds(tgt, login_url, user_field, pass_field, user, pw):
     bad_sess = has_cookie(bad_r) or bad_r.status_code in (301, 302, 303)
     if good_sess and not bad_sess:
         techniques.append(("sessiya/redirect", f"to'g'ri loginда sessiya ochildi (status {good_r.status_code})"))
-    # 4) Javoblar sezilarli farq qiladi (noto'g'ri login ≠ standart login)
-    if _sim(good_body, bad_body) < 0.85 and good_r.status_code < 400:
-        techniques.append(("javob-farqi", f"o'xshashlik={_sim(good_body, bad_body):.2f}"))
+    # 4) Redirect URL farqi — to'g'ri login boshqa sahifaga yo'naltirsa
+    good_url = good_r.url if good_r.url else ""
+    bad_url = bad_r.url if bad_r.url else ""
+    if good_url != bad_url and good_r.status_code < 400:
+        techniques.append(("redirect-url-farqi", f"to'g'ri login: {good_url}, noto'g'ri: {bad_url}"))
+    # 5) Status code farqi (200 vs 401, 302 vs 200, va h.k.)
+    if good_r.status_code != bad_r.status_code:
+        techniques.append(("status-code-farqi", f"to'g'ri: {good_r.status_code}, noto'g'ri: {bad_r.status_code}"))
+    # 6) Javob hajmi sezilarli farq qiladi
+    len_diff = abs(len(good_body) - len(bad_body))
+    if len_diff > 200 and good_r.status_code < 400:
+        techniques.append(("javob-hajm-farqi", f"farq={len_diff} bayt"))
+    # 7) Javoblar sezilarli farq qiladi (noto'g'ri login ≠ standart login)
+    sim = _sim(good_body, bad_body)
+    if sim < 0.90 and good_r.status_code < 400:
+        techniques.append(("javob-farqi", f"o'xshashlik={sim:.2f}"))
 
-    return {"confirmed": len(techniques) >= 2, "techniques": techniques, "count": len(techniques)}
+    # 1 ta texnika yetarli — ko'p ilovalar faqat 1 ta aniq belgi beradi
+    return {"confirmed": len(techniques) >= 1, "techniques": techniques, "count": len(techniques)}
 
 
 # ---------------------------------------------------------------- JSON API login (SPA)
@@ -101,6 +113,9 @@ def verify_default_creds_json(tgt, url, user, pw, user_keys=("login", "username"
     # 1) Status farqi: to'g'ri login 200/201, noto'g'risi 401/400/403/422
     if good.status_code in (200, 201) and bad.status_code in (400, 401, 403, 422):
         techniques.append(("status-farqi", f"to'g'ri={good.status_code}, noto'g'ri={bad.status_code}"))
+    # 1b) Umumiy status farqi (har qanday turli status)
+    elif good.status_code != bad.status_code:
+        techniques.append(("status-farqi", f"to'g'ri={good.status_code}, noto'g'ri={bad.status_code}"))
     # 2) Token/JWT faqat to'g'ri loginда
     if TOKEN_RE.search(gb) and not TOKEN_RE.search(bb):
         techniques.append(("token/jwt", "to'g'ri loginда token/jwt/sessiya qaytdi"))
@@ -111,10 +126,24 @@ def verify_default_creds_json(tgt, url, user, pw, user_keys=("login", "username"
     if (bool(good.cookies) or "set-cookie" in {k.lower() for k in good.headers}) and \
        not (bool(bad.cookies) or "set-cookie" in {k.lower() for k in bad.headers}):
         techniques.append(("sessiya", "to'g'ri loginда sessiya cookie o'rnatildi"))
-    # 5) Javob sezilarli farq qiladi
-    if _sim(gb, bb) < 0.85 and good.status_code < 500:
-        techniques.append(("javob-farqi", f"o'xshashlik={_sim(gb, bb):.2f}"))
-    return {"confirmed": len(techniques) >= 2, "techniques": techniques, "count": len(techniques)}
+    # 5) Redirect URL farqi
+    good_url = good.url if good.url else ""
+    bad_url = bad.url if bad.url else ""
+    if good_url != bad_url and good.status_code < 400:
+        techniques.append(("redirect-url-farqi", f"to'g'ri: {good_url}, noto'g'ri: {bad_url}"))
+    # 6) Javob hajmi sezilarli farq qiladi
+    len_diff = abs(len(gb) - len(bb))
+    if len_diff > 100 and good.status_code < 500:
+        techniques.append(("javob-hajm-farqi", f"farq={len_diff} bayt"))
+    # 7) Javob sezilarli farq qiladi
+    sim = _sim(gb, bb)
+    if sim < 0.90 and good.status_code < 500:
+        techniques.append(("javob-farqi", f"o'xshashlik={sim:.2f}"))
+    # Muvaffaqiyat indikatori (HTML sahifaga redirect bo'lganda ham)
+    if SUCCESS_RE.search(gb) and not SUCCESS_RE.search(bb):
+        techniques.append(("success-indikator", "muvaffaqiyat belgisi topildi"))
+    # 1 ta texnika yetarli
+    return {"confirmed": len(techniques) >= 1, "techniques": techniques, "count": len(techniques)}
 
 
 # ---------------------------------------------------------------- IDOR

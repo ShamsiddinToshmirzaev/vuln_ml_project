@@ -550,13 +550,22 @@ def fetch_login_form(tgt, login_url):
             hidden[name] = a.get("value", "")
         elif typ == "password" and not pf:
             pf = name
+    # Parol maydoni topilmasa — nomi password/pass/parol/pwd ga o'xshash inputni qidirish
+    if not pf:
+        pw_hint = re.compile(r"(pass|pwd|parol|passwd|pword|j_password|secret)", re.I)
+        pf = next((a.get("name") for a in inputs if a.get("name") and pw_hint.search(a.get("name", ""))
+                   and a.get("type", "").lower() != "hidden"), None)
     # <select>/checkbox kabi boshqa yashirin holatlarni ham qamrab olish uchun — matn/email maydoni
-    hint = re.compile(r"(user|email|login|phone|account|uname|j_username)", re.I)
+    hint = re.compile(r"(user|email|login|phone|account|uname|j_username|identifier|nick)", re.I)
     uf = next((a.get("name") for a in inputs if a.get("name") and hint.search(a.get("name", ""))
                and a.get("type", "text").lower() in ("text", "email", "tel", "")), None)
     if not uf:
         uf = next((a.get("name") for a in inputs if a.get("name")
                    and a.get("type", "text").lower() in ("text", "email", "tel", "")), None)
+    # Hali ham topilmasa — type ko'rsatilmagan inputlarni tekshirish (ba'zi frameworklar type yozmaydi)
+    if not uf:
+        uf = next((a.get("name") for a in inputs if a.get("name") and hint.search(a.get("name", ""))
+                   and a.get("type", "") == ""), None)
     action = None
     if attrs:
         m = re.search(r"""action\s*=\s*["']([^"']*)["']""", attrs, re.I)

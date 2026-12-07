@@ -79,16 +79,23 @@ JSON_FAIL_RE = re.compile(
 
 
 def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
-                   pass_keys=("password", "pass", "parol"), enc="json", extras=None):
+                   pass_keys=("password", "pass", "parol"), enc="json", extras=None,
+                   single_key=False):
     """Login urinishi — JSON yoki form-encoded, bir nechta ehtimoliy maydon nomi bilan.
        extras — tanaga qo'shiladigan doimiy maydonlar (masalan {'action':'login'}), JS'dan olingan.
+       single_key=True — faqat birinchi user_key va pass_key yuboriladi (aniqlanganidan keyin).
        AJAX sarlavhasi (X-Requested-With) qo'shiladi — ko'p PHP/JS login'lar shuni talab qiladi."""
     from .dynamic_scanner import AJAX_HEADERS
     body = dict(extras or {})
-    for k in user_keys:
-        body[k] = user
-    for k in pass_keys:
-        body[k] = pw
+    if single_key:
+        # Faqat birinchi (aniqlangan) kalitni yuborish — server uchun toza so'rov
+        body[user_keys[0]] = user
+        body[pass_keys[0]] = pw
+    else:
+        for k in user_keys:
+            body[k] = user
+        for k in pass_keys:
+            body[k] = pw
     if enc == "form":
         return tgt.send("POST", url, data=body, headers=dict(AJAX_HEADERS))
     return tgt.send("POST", url, json=body, headers=dict(AJAX_HEADERS))
@@ -105,8 +112,10 @@ def verify_default_creds_json(tgt, url, user, pw, user_keys=("login", "username"
     """API login'да (JSON yoki form) standart hisob ishlaydimi — mustaqil tekshiradi."""
     techniques = []
     try:
-        bad, _ = _login_attempt(tgt, url, _rand(), _rand(), user_keys, pass_keys, enc, extras)
-        good, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc, extras)
+        bad, _ = _login_attempt(tgt, url, _rand(), _rand(), user_keys, pass_keys, enc, extras,
+                                single_key=True)
+        good, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc, extras,
+                                 single_key=True)
     except Exception:  # noqa: BLE001
         return {"confirmed": False, "techniques": [], "count": 0}
     gb, bb = good.text or "", bad.text or ""

@@ -680,7 +680,7 @@ def harvest_login_hints(tgt, progress=None, max_js=8):
             continue
         try:
             jr, _ = tgt.get(u)
-            texts.append((jr.text or "")[:500000])
+            texts.append((jr.text or "")[:2000000])
         except Exception:  # noqa: BLE001
             continue
     blob = "\n".join(texts)
@@ -748,6 +748,63 @@ def harvest_login_hints(tgt, progress=None, max_js=8):
     return eps[:12], ufs, pfs, extras, preferred_enc
 
 
+def _narrow_key_pair(tgt, url, enc, uks, pks, extras, progress=None):
+    """Topilgan endpoint uchun qaysi ANIQ user_key va pass_key ishlashini aniqlaydi.
+       Har bir user_key'ni alohida sinab, server qabul qiladigan juftlikni topadi.
+       Natija: (best_uks, best_pks) — agar aniqlanmasa, barcha kalitlar qaytadi."""
+    from .access_verify import _login_attempt
+    # Avval FAQAT eng keng tarqalgan juftliklarni alohida sinab ko'ramiz
+    best_uk, best_pk = None, None
+    # 1) user_key aniqlash: har birini alohida yuborib, qaysi biri 400/401 (qabul qilingan, noto'g'ri)
+    #    va qaysi biri "field required" xatosi berishini tekshiramiz
+    for uk in uks:
+        for pk in pks[:1]:  # birinchi pass_key bilan sinash yetarli
+            try:
+                r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz",
+                                      [uk], [pk], enc, extras)
+            except Exception:  # noqa: BLE001
+                continue
+            # 200/201 — probe login muvaffaqiyatli (ehtimolsiz amma mumkin)
+            # 400/401/403/422 — server so'rovni qabul qildi, faqat hisob noto'g'ri
+            if r.status_code in (200, 201, 401, 403, 422):
+                best_uk = uk
+                break
+            if r.status_code == 400:
+                body = (r.text or "").lower()
+                # "required" xatosi — bu kalit tanilmadi, keyingisiga o'tish
+                if "required" in body or "talab" in body or "kerak" in body:
+                    continue
+                # 400 lekin "required" emas — kalit qabul qilindi, faqat qiymat noto'g'ri
+                best_uk = uk
+                break
+        if best_uk:
+            break
+    # 2) pass_key aniqlash (agar user_key topilgan bo'lsa)
+    if best_uk and len(pks) > 1:
+        for pk in pks:
+            try:
+                r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz",
+                                      [best_uk], [pk], enc, extras)
+            except Exception:  # noqa: BLE001
+                continue
+            if r.status_code in (200, 201, 401, 403, 422):
+                best_pk = pk
+                break
+            if r.status_code == 400:
+                body = (r.text or "").lower()
+                if "required" in body or "talab" in body or "kerak" in body:
+                    continue
+                best_pk = pk
+                break
+    if best_uk:
+        result_uks = [best_uk] + [k for k in uks if k != best_uk]
+        result_pks = ([best_pk] + [k for k in pks if k != best_pk]) if best_pk else pks
+        if progress:
+            progress(f"kalit juftligi aniqlandi: user={best_uk}, pass={best_pk or pks[0]}")
+        return result_uks, result_pks
+    return uks, pks
+
+
 def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pass_keys=None,
                        extras=None, preferred_enc=None):
     """API login endpointini topadi (SPA/REST). Saytning JS'idan olingan yo'llar birinchi
@@ -778,10 +835,14 @@ def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pas
                 # form+200+html login sahifasining o'zi bo'lishi mumkin — faqat ishonchli belgilar
                 if enc == "form" and not is_json and r.status_code not in (401, 403, 422, 302, 303):
                     continue
+                # Endpoint topildi — endi ANIQ qaysi kalit juftligi ishlashini aniqlash
+                narrow_uks, narrow_pks = _narrow_key_pair(tgt, url, enc, uks, pks, extras, progress)
                 if progress:
                     progress(f"API login topildi: {p} [{enc}] (status {r.status_code})"
+                             + (f", user_key={narrow_uks[0]}" if narrow_uks != uks else "")
                              + (f" extras={extras}" if extras else ""))
-                return {"path": p, "enc": enc, "user_keys": uks, "pass_keys": pks, "extras": extras}
+                return {"path": p, "enc": enc, "user_keys": narrow_uks,
+                        "pass_keys": narrow_pks, "extras": extras}
     return None
 
 
@@ -799,30 +860,49 @@ def check_default_creds_api(tgt: Target, plan, model, classes, res: ScanResult, 
     url = urljoin(tgt.base_url + "/", api_path.lstrip("/"))
     creds = build_candidates(extra_creds, credlist, userlist, passlist, brute, max_attempts)
     res.log.append(f"API default-cred [{enc}]: {len(creds)} nomzod sinaladi ({api_path})"
+                   + (f", user_key={uks[0]}, pass_key={pks[0]}" if uks else "")
                    + (f" + doimiy maydonlar {extras}" if extras else ""))
     classes_l = list(classes)
     tried = 0
+    rate_limit_wait = 2  # Rate limit backoff (sekundlarda)
     for u, p in creds:
         tried += 1
         if progress and tried % 25 == 0:
             progress(f"API default-cred urinish {tried}/{len(creds)} ...")
         try:
-            pr, _ = _login_attempt(tgt, url, u, p, uks, pks, enc, extras)
+            # single_key=True — faqat aniqlangan kalit juftligini yuborish
+            pr, _ = _login_attempt(tgt, url, u, p, uks, pks, enc, extras, single_key=True)
         except requests.RequestException:
             continue
         if pr.status_code == 429 or LOCKOUT_RE.search(pr.text or ""):
-            res.log.append(f"API default-cred: urinishlar cheklovi aniqlandi ({tried}), to'xtatildi")
-            break
-        v = verify_default_creds_json(tgt, url, u, p, uks, pks, enc, extras)
-        if v["confirmed"]:
-            prob = [0.0] * len(classes_l)
-            prob[classes_l.index("default_credential")] = 0.99
-            _emit_access_finding(res, "default_credential", f"{api_path} [API {enc}: {u}/{p}]",
-                                 f"API login ({enc}) — standart hisob '{u}'/'{p}' bilan kirish muvaffaqiyatli",
-                                 prob, classes, False, v,
-                                 extra={"topilgan login": u, "topilgan parol": p,
-                                        "turi": f"API login ({enc})", "maydonlar": f"{uks} / {pks}"})
-            break
+            # Rate limit — kutib qayta urinish (3 marta gacha)
+            retried = False
+            for backoff in (rate_limit_wait, rate_limit_wait * 2, rate_limit_wait * 4):
+                if progress:
+                    progress(f"rate limit aniqlandi, {backoff}s kutilmoqda...")
+                time.sleep(backoff)
+                try:
+                    pr, _ = _login_attempt(tgt, url, u, p, uks, pks, enc, extras, single_key=True)
+                except requests.RequestException:
+                    break
+                if pr.status_code != 429 and not LOCKOUT_RE.search(pr.text or ""):
+                    retried = True
+                    break
+            if not retried:
+                res.log.append(f"API default-cred: urinishlar cheklovi aniqlandi ({tried}), to'xtatildi")
+                break
+        # Muvaffaqiyat tekshiruvi — avval tezkor status tekshiruv
+        if pr.status_code in (200, 201, 302, 303):
+            v = verify_default_creds_json(tgt, url, u, p, uks, pks, enc, extras)
+            if v["confirmed"]:
+                prob = [0.0] * len(classes_l)
+                prob[classes_l.index("default_credential")] = 0.99
+                _emit_access_finding(res, "default_credential", f"{api_path} [API {enc}: {u}/{p}]",
+                                     f"API login ({enc}) — standart hisob '{u}'/'{p}' bilan kirish muvaffaqiyatli",
+                                     prob, classes, False, v,
+                                     extra={"topilgan login": u, "topilgan parol": p,
+                                            "turi": f"API login ({enc})", "maydonlar": f"{uks[0]} / {pks[0]}"})
+                break
 
 
 def attempt_login(tgt, login_url, u, p, state):

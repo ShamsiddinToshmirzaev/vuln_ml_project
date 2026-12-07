@@ -30,32 +30,8 @@ SQLI_FALSE = "1' AND '1'='2' -- "  # mantiqan yolg'on shart (nazorat)
 SQLI_QUOTE = "1'"                  # sintaktik buzilish (xato belgisini qidirish)
 BENIGN = "1"
 
-DEFAULT_LOGINS = [("admin", "admin"), ("admin", "password"), ("admin", "admin123"),
-                  ("admin", "123456"), ("admin", "12345"), ("admin", "1234"), ("admin", "admin@123"),
-                  ("admin", "Admin@123"), ("admin", "P@ssw0rd"), ("admin", "changeme"), ("admin", "secret"),
-                  ("admin", "Admin1234"), ("admin", "Admin123"), ("admin", "Admin12345"),
-                  ("admin", "admin1234"), ("admin", "password123"), ("admin", "Password123"),
-                  ("admin", "Password1"), ("admin", "Passw0rd"), ("admin", "qwerty"), ("admin", "qwerty123"),
-                  ("admin", "letmein"), ("admin", "welcome"), ("admin", "welcome1"), ("admin", "Welcome1"),
-                  ("admin", "abc123"), ("admin", "monkey"), ("admin", "master"), ("admin", "dragon"),
-                  ("admin", "login"), ("admin", "princess"), ("admin", "admin1"), ("admin", "admin2"),
-                  ("admin", "root"), ("admin", "toor"), ("admin", "pass"), ("admin", "test"),
-                  ("admin", "guest"), ("admin", "master"), ("admin", "access"), ("admin", "shadow"),
-                  ("admin", "1q2w3e"), ("admin", "1q2w3e4r"), ("admin", "1qaz2wsx"), ("admin", "zaq1xsw2"),
-                  ("admin", "Pa$$w0rd"), ("admin", "p@ssw0rd"), ("admin", "passw0rd"),
-                  ("root", "root"), ("root", "toor"), ("root", "password"), ("root", "123456"),
-                  ("root", "root123"), ("root", "Root1234"), ("root", "admin"),
-                  ("administrator", "administrator"), ("administrator", "password"),
-                  ("administrator", "Admin1234"), ("administrator", "admin123"),
-                  ("guest", "guest"), ("tomcat", "tomcat"), ("tomcat", "s3cret"),
-                  ("manager", "manager"), ("manager", "manager1"),
-                  ("user", "user"), ("user", "password"), ("user", "user123"), ("user", "User1234"),
-                  ("test", "test"), ("test", "test123"), ("test", "Test1234"),
-                  ("demo", "demo"), ("demo", "demo123"),
-                  ("superadmin", "superadmin"), ("superadmin", "admin123"),
-                  ("operator", "operator"), ("support", "support"),
-                  ("admin@example.com", "admin"), ("admin@admin.com", "admin123"),
-                  ("admin@example.com", "Admin1234"), ("admin@example.com", "password")]
+# DEFAULT_LOGINS endi wordlists/default_creds.txt da boshqariladi
+# (vulnscan.wordlists.build_candidates() orqali yuklanaди)
 
 DEFAULT_HEADERS = {"User-Agent": "VulnScan-ML/1.0 (academic DAST scanner)"}
 
@@ -1292,6 +1268,32 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
     # umumiy zaxira guess'lar
     if include_login and not login:
         eps.append({"type": "auth", "path": "/login"})
+        # Login topilmagan bo'lsa, standart yo'llarni JSON API sifatida ham sinab ko'ramiz
+        for fallback_path in ["/login", "/api/login", "/auth/login", "/signin"]:
+            eps.append({"type": "auth", "mode": "json", "path": fallback_path,
+                        "api_plan": {"path": fallback_path, "enc": "json",
+                                     "user_keys": ["login", "username", "email", "user"],
+                                     "pass_keys": ["password", "pass", "parol"], "extras": {}}})
+            eps.append({"type": "auth", "mode": "json", "path": fallback_path,
+                        "api_plan": {"path": fallback_path, "enc": "form",
+                                     "user_keys": ["login", "username", "email", "user"],
+                                     "pass_keys": ["password", "pass", "parol"], "extras": {}}})
+        if res is not None:
+            res.log.append("universal default-cred: login topilmadi — zaxira yo'llar JSON/form sinaladi")
+    # Login topilgan bo'lsa, lekin API login topilmagan bo'lsa —
+    # shu login yo'lini JSON API sifatida ham sinab ko'ramiz (universal)
+    if include_login and login and not api_login:
+        eps.append({"type": "auth", "mode": "json", "path": login,
+                    "api_plan": {"path": login, "enc": "json",
+                                 "user_keys": ["login", "username", "email", "user"],
+                                 "pass_keys": ["password", "pass", "parol"], "extras": {}}})
+        # form-encoded ham sinab ko'ramiz
+        eps.append({"type": "auth", "mode": "json", "path": login,
+                    "api_plan": {"path": login, "enc": "form",
+                                 "user_keys": ["login", "username", "email", "user"],
+                                 "pass_keys": ["password", "pass", "parol"], "extras": {}}})
+        if res is not None:
+            res.log.append(f"universal default-cred: {login} JSON va form sifatida ham sinaladi")
     if not params and not rest_new:
         eps.append({"type": "sqli", "path": "/search", "param": "q"})
     eps.append({"type": "idor", "path": "/profile", "param": "id", "own": 1, "others": [2, 3, 4]})

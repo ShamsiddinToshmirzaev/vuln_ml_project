@@ -188,17 +188,21 @@ def _set_param(url, name, value):
 
 
 def _set_path_id(url, old_id, new_id):
-    """URL yo'lidagi old_id segmentini new_id ga almashtiradi (/users/5 -> /users/6)."""
+    """URL yo'lidagi old_id segmentini new_id ga almashtiradi (/users/5 -> /users/6).
+    So'z va raqam segmentlarini teng darajada qo'llab-quvvatlaydi."""
     u = urlparse(url)
     segs = u.path.split("/")
     old_s = str(old_id)
+    # 1) Aniq moslik — oxiridan qidirish (eng to'g'ri usul)
     for i in range(len(segs) - 1, -1, -1):
         if segs[i] == old_s:
             segs[i] = str(new_id)
             return u._replace(path="/".join(segs)).geturl()
-    # old_id topilmasa — oxirgi son segmentni almashtiramiz
+    # 2) old_id topilmasa — oxirgi segment (raqam yoki so'z) ga inject
+    # Bu PHP path-info uchun muhim: /auth.php/profile da "profile" topilmasa
+    # oxirgi segmentni almashtiramiz
     for i in range(len(segs) - 1, -1, -1):
-        if segs[i].isdigit():
+        if segs[i] and not segs[i].startswith("."):
             segs[i] = str(new_id)
             return u._replace(path="/".join(segs)).geturl()
     return url
@@ -1057,143 +1061,58 @@ def discover_path_sqli(tgt, progress=None):
 
 
 def discover_php_pathinfo_sqli(tgt, progress=None):
-    """PHP PATH_INFO orqali SQLi — auth.php/profile, page.php/view/5 kabi
-    yo'llardagi segmentlarga injektsiya qiladi.
-    PHP serverlarda PATH_INFO to'g'ridan-to'g'ri SQL so'roviga tushishi mumkin.
-    1) Saytning bosh sahifasini crawl qilib, .php/segment havolalarini topadi.
-    2) Ommaviy PHP fayl nomlarini path-info bilan zondlaydi.
-    Har bir topilgan endpoint uchun har bir path segmentini alohida sinaydi."""
-    from .features import SQL_ERROR_RE
+    """PHP PATH_INFO orqali SQLi — crawl paytida topilgan .php/segment yo'llarni
+    va base_url dagi PHP path-info segmentlarni injection uchun qaytaradi.
+    HTTP so'rov yubormasdan — faqat crawl natijalaridan va base_url dan oladi.
+    (discover_target_url_sqli allaqachon base_url ni tahlil qiladi, bu funksiya
+    crawl paytida YANGI topilgan PHP path-info'larni qo'shadi.)"""
     found = []
     seen = set()
     base = tgt.base_url + "/"
     base_host = urlparse(tgt.base_url).netloc
 
-    # ----- 1) Crawl: bosh sahifadagi .php/... havolalarini topish -----
-    php_paths = set()
+    # Bosh sahifadagi .php/... havolalarini topish (1 ta HTTP so'rov)
     try:
         r, _ = tgt.get(base)
         html = r.text or ""
-        # Havolalardagi PHP path-info'larni topish
-        for href, _ in LINK_HREF_RE.findall(html):
-            if not href or href.startswith(("mailto:", "javascript:", "tel:", "#")):
-                continue
-            # Nisbiy yoki to'liq URL'dan path ajratish
-            if href.startswith(("http://", "https://")):
-                u = urlparse(href)
-                if u.netloc != base_host:
-                    continue
-                path = u.path
-            else:
-                path = urlparse(urljoin(base, href)).path
-            m = PHP_PATHINFO_RE.search(path)
-            if m:
-                php_paths.add(path)
-        # action atributlarida ham qidirish
-        for form_attrs, _ in FORM_RE.findall(html):
-            attrs = {k.lower(): v for k, v in re.findall(r"""(\w+)\s*=\s*["']?([^"'\s>]+)""", form_attrs)}
-            action = attrs.get("action", "")
-            if action:
-                path = urlparse(urljoin(base, action)).path
-                m = PHP_PATHINFO_RE.search(path)
-                if m:
-                    php_paths.add(path)
     except Exception:  # noqa: BLE001
-        pass
+        return found
 
-    # ----- 2) Ommaviy PHP fayl + path-info zondlash -----
-    common_php_files = [
-        "index.php", "auth.php", "login.php", "page.php", "view.php",
-        "profile.php", "admin.php", "user.php", "detail.php", "show.php",
-        "content.php", "data.php", "api.php", "ajax.php", "action.php",
-        "search.php", "process.php", "handler.php", "controller.php",
-        "sinov.php", "sahifa.php", "kirish.php",
-    ]
-    common_path_segments = [
-        "profile", "admin", "users", "view", "edit", "delete",
-        "search", "list", "detail", "info", "settings", "account",
-        "1", "2", "test",
-    ]
+    # Havolalar va form action'lardan PHP path-info yo'llarni yig'ish
+    all_paths = set()
+    for href, _ in LINK_HREF_RE.findall(html):
+        if not href or href.startswith(("mailto:", "javascript:", "tel:", "#")):
+            continue
+        if href.startswith(("http://", "https://")):
+            u = urlparse(href)
+            if u.netloc != base_host:
+                continue
+            all_paths.add(u.path)
+        else:
+            all_paths.add(urlparse(urljoin(base, href)).path)
 
-    # base_url ichida .php bor-yo'qligini tekshirish (masalan: /sinov/auth.php/profile)
-    base_parsed = urlparse(tgt.base_url)
-    m = PHP_PATHINFO_RE.search(base_parsed.path)
-    if m:
-        php_paths.add(base_parsed.path)
+    for form_attrs, _ in FORM_RE.findall(html):
+        attrs = {k.lower(): v for k, v in re.findall(r"""(\w+)\s*=\s*["']?([^"'\s>]+)""", form_attrs)}
+        action = attrs.get("action", "")
+        if action:
+            all_paths.add(urlparse(urljoin(base, action)).path)
 
-    # Ommaviy PHP fayllarni zondlash
-    base_path = base_parsed.path.rstrip("/")
-    for php_file in common_php_files:
-        for seg in common_path_segments[:5]:  # birinchi 5 ta segment bilan sinash
-            test_path = f"{base_path}/{php_file}/{seg}"
-            php_paths.add(test_path)
-    # Birinchi darajali subdirectory'lardagi PHP fayllar ham
-    # (masalan: /sinov/auth.php/profile — /sinov/ subdirectory)
-    for php_file in common_php_files[:8]:
-        for seg in common_path_segments[:3]:
-            test_path = f"/{php_file}/{seg}"
-            php_paths.add(test_path)
-
-    # ----- 3) Har bir PHP path-info'ni zondlash -----
-    for path in php_paths:
-        m = PHP_PATHINFO_RE.search(path)
+    # PHP path-info patternlarni ajratish va endpoint sifatida qo'shish
+    for p in all_paths:
+        m = PHP_PATHINFO_RE.search(p)
         if not m:
             continue
-        php_script = m.group(1)   # /auth.php yoki /sinov/auth.php
-        pathinfo = m.group(2)     # profile yoki admin/users
-
-        # Har bir path segmentini alohida injectable nuqta sifatida sinash
-        segments = [s for s in pathinfo.split("/") if s]
-        for seg_idx, segment in enumerate(segments):
-            key = (php_script, seg_idx, segment)
+        for seg in m.group(2).split("/"):
+            if not seg:
+                continue
+            key = (p, seg)
             if key in seen:
                 continue
-
-            url = tgt.base_url.split("?")[0].rstrip("/")
-            # PHP skriptning to'liq yo'lini tuzish
-            if php_script.startswith("/"):
-                scheme_host = urlparse(tgt.base_url).scheme + "://" + urlparse(tgt.base_url).netloc
-                test_url = scheme_host + php_script + "/" + "/".join(segments)
-            else:
-                test_url = urljoin(base, php_script.lstrip("/") + "/" + "/".join(segments))
-
-            try:
-                r, _ = tgt.get(test_url)
-                if r.status_code in (404, 405, 501):
-                    continue
-            except Exception:  # noqa: BLE001
-                continue
-
             seen.add(key)
-            # Bu segmentni path injektsiya nomzodi sifatida qo'shish
-            full_path = urlparse(test_url).path
             found.append({
-                "type": "sqli",
-                "path": full_path,
-                "param": segment,
-                "where": "path",
-                "method": "GET",
-                "path_segment": segment,
+                "type": "sqli", "path": p, "param": seg,
+                "where": "path", "method": "GET", "path_segment": seg,
             })
-
-            # Shuningdek, query parametrlarini ham sinash (auth.php/profile?id=1)
-            for qp in ("id", "user_id", "page", "action"):
-                qurl = test_url + "?" + qp + "=1"
-                try:
-                    r2, _ = tgt.get(qurl)
-                    if r2.status_code not in (404, 405, 501):
-                        qkey = (full_path, qp, "query")
-                        if qkey not in seen:
-                            seen.add(qkey)
-                            found.append({
-                                "type": "sqli",
-                                "path": full_path,
-                                "param": qp,
-                                "where": "query",
-                                "method": "GET",
-                            })
-                except Exception:  # noqa: BLE001
-                    continue
 
     if progress and found:
         progress(f"PHP path-info SQLi: {len(found)} ta endpoint aniqlandi")
@@ -1202,23 +1121,20 @@ def discover_php_pathinfo_sqli(tgt, progress=None):
 
 def discover_target_url_sqli(tgt, progress=None):
     """UNIVERSAL: sqlmap uslubida — target URL ning O'ZINI tahlil qilib, barcha
-    mumkin bo'lgan injection nuqtalarini topadi. Hardcoded ro'yxatlarga tayanmaydi.
+    mumkin bo'lgan injection nuqtalarini topadi. HTTP so'rov YUBORMASDAN —
+    faqat URL va sahifa HTML tahlili.
 
     Strategiya:
     1) URL query parametrlari → har birini sinash
-    2) URL path segmentlari → har birini sinash (raqam va so'z segmentlar)
-    3) PHP path-info → .php dan keyingi barcha segmentlar
-    4) Formalar (POST) → sahifadagi formalarning barcha maydonlari
-    5) URL fragmentlari → turli kombinatsiyalar bilan zondlash
-
-    Bu funksiya boshqa discover_* funksiyalari topmagan narsalarni topadi,
-    chunki u target URL ni to'g'ridan-to'g'ri tahlil qiladi."""
+    2) PHP path-info → .php dan keyingi BARCHA segmentlar
+    3) Raqamli path segmentlar → har birini sinash
+    4) Sahifadagi formalar → BARCHA input maydonlari
+    5) Sahifadagi havolalardan parametrlar yig'ish"""
     from .features import SQL_ERROR_RE
     found = []
     seen = set()
 
     parsed = urlparse(tgt.base_url)
-    base_scheme_host = f"{parsed.scheme}://{parsed.netloc}"
     path = parsed.path or "/"
     segments = [s for s in path.split("/") if s]
 
@@ -1230,41 +1146,27 @@ def discover_target_url_sqli(tgt, progress=None):
                      "where": where, "method": method}
             if where == "path":
                 entry["path_segment"] = extra.get("path_segment", param)
-            entry.update(extra)
             found.append(entry)
 
-    # ===== 1) Query parametrlari (URL'da berilgan) =====
+    # ===== 1) URL query parametrlari =====
     if parsed.query:
         for p in parse_qs(parsed.query):
             _add(path, p, "query")
 
-    # ===== 2) Barcha path segmentlarini injection uchun sinash =====
-    # Sqlmap xuddi shu ishni qiladi: har bir segmentni almashtirib tekshiradi
-    # Faqat mavjud (200/301/302 javob bergan) segmentlar
-    if len(segments) >= 2:
-        for i, seg in enumerate(segments):
-            # Raqamli segmentlar — klassik ID injection
-            if seg.isdigit():
-                full_path = "/" + "/".join(segments)
-                _add(full_path, seg, "path", path_segment=seg)
-                continue
+    # ===== 2) PHP path-info: .php dan keyingi BARCHA segmentlar =====
+    php_m = PHP_PATHINFO_RE.search(path)
+    if php_m:
+        pathinfo = php_m.group(2)
+        for seg in pathinfo.split("/"):
+            if seg:
+                _add(path, seg, "path", path_segment=seg)
 
-            # So'zli segmentlar — PHP path-info yoki framework routing
-            # Faqat .php dan keyin yoki REST-uslubidagi yo'llarda sinash
-            # (aks holda /css/style kabi static fayllar ham sinab ko'riladi)
-            is_after_php = any(segments[j].lower().endswith(".php") for j in range(i))
-            is_rest_like = any(k in segments for k in ("api", "v1", "v2", "v3", "rest"))
-            is_dynamic_seg = seg.lower() not in (
-                "css", "js", "img", "images", "static", "assets", "fonts",
-                "media", "uploads", "public", "vendor", "node_modules",
-                "wp-content", "wp-includes", "wp-admin",
-            ) and not seg.startswith(".")
+    # ===== 3) Raqamli path segmentlar =====
+    for seg in segments:
+        if seg.isdigit():
+            _add(path, seg, "path", path_segment=seg)
 
-            if (is_after_php or is_rest_like or seg.isdigit()) and is_dynamic_seg:
-                full_path = "/" + "/".join(segments)
-                _add(full_path, seg, "path", path_segment=seg)
-
-    # ===== 3) Sahifani yuklash va undagi barcha injection nuqtalarini topish =====
+    # ===== 4) Sahifani BIR MARTA yuklash va tahlil qilish =====
     try:
         r, _ = tgt.get(tgt.base_url)
         html = r.text or ""
@@ -1273,40 +1175,32 @@ def discover_target_url_sqli(tgt, progress=None):
         html, status = "", 0
 
     if status and status not in (404, 405, 501):
-        # 3a) Sahifadagi formalar — BARCHA input maydonlarini sinash
+        # 4a) Sahifadagi formalar — BARCHA input maydonlari (sqlmap uslubida)
         for form_attrs, fm in FORM_RE.findall(html):
             attrs = {k.lower(): v for k, v in re.findall(r"""(\w+)\s*=\s*["']?([^"'\s>]+)""", form_attrs)}
             action = attrs.get("action", "")
             method = attrs.get("method", "get").upper()
-            if action:
-                action_url = urlparse(urljoin(tgt.base_url + "/", action))
-                form_path = action_url.path
-            else:
-                form_path = path
+            form_path = urlparse(urljoin(tgt.base_url + "/", action)).path if action else path
             where = "body" if method == "POST" else "query"
 
             for inp in INPUT_RE.findall(fm):
                 a = _input_attrs(inp)
-                inp_type = a.get("type", "text").lower()
+                if a.get("type", "text").lower() in ("submit", "button", "file", "image", "reset"):
+                    continue
                 name = a.get("name", "")
-                if not name:
-                    continue
-                # password, hidden va boshqa maydonlar ham sinash (sqlmap barchasini sinaydi)
-                if inp_type in ("submit", "button", "file", "image", "reset"):
-                    continue
-                _add(form_path, name, where, method)
+                if name:
+                    _add(form_path, name, where, method)
 
-        # 3b) Sahifadagi select/textarea maydonlari ham
+        # 4b) select/textarea maydonlari
         for sel_match in re.findall(r'<(?:select|textarea)\b[^>]*name\s*=\s*["\']?([^"\'>\s]+)', html, re.I):
-            # form action ni olish qiyin, shuning uchun joriy sahifa path ishlatiladi
             _add(path, sel_match, "body", "POST")
 
-        # 3c) SQL xatosi allaqachon bormi tekshirish (passiv detection)
+        # 4c) Passiv SQL xato aniqlash
         if SQL_ERROR_RE.search(html):
             if progress:
-                progress(f"⚠️ Target sahifada SQL xatosi aniqlandi! ({tgt.base_url})")
+                progress(f"⚠️ Target sahifada SQL xatosi aniqlandi!")
 
-        # 3d) Sahifadagi havolalardan parametrli URL'larni yig'ish
+        # 4d) Havolalardan parametr va path-info yig'ish
         for href, _ in LINK_HREF_RE.findall(html):
             if not href or href.startswith(("mailto:", "javascript:", "tel:", "#")):
                 continue
@@ -1316,38 +1210,16 @@ def discover_target_url_sqli(tgt, progress=None):
                     continue
             else:
                 u = urlparse(urljoin(tgt.base_url + "/", href))
-            # Query parametrlari
             for p in parse_qs(u.query):
                 _add(u.path, p, "query")
-            # PHP path-info segmentlari
-            php_m = PHP_PATHINFO_RE.search(u.path or "")
-            if php_m:
-                for seg in php_m.group(2).split("/"):
+            lm = PHP_PATHINFO_RE.search(u.path or "")
+            if lm:
+                for seg in lm.group(2).split("/"):
                     if seg:
                         _add(u.path, seg, "path", path_segment=seg)
-            # Raqamli path segmentlari
-            path_segs = [s for s in (u.path or "").split("/") if s]
-            for seg in path_segs:
-                if seg.isdigit():
+            for seg in (u.path or "").split("/"):
+                if seg and seg.isdigit():
                     _add(u.path, seg, "path", path_segment=seg)
-
-    # ===== 4) Target URL'ga qo'shimcha query parametrlarni zondlash =====
-    # Sahifada forma bo'lmasa ham, ommaviy parametrlar bilan sinash
-    common_params = ["id", "page", "cat", "dir", "action", "search", "q",
-                     "user", "name", "file", "view", "type", "sort", "order",
-                     "filter", "limit", "offset", "lang", "ref", "token"]
-    for cp in common_params:
-        test_url = tgt.base_url + ("&" if parsed.query else "?") + cp + "=1"
-        try:
-            r2, _ = tgt.get(test_url)
-            if r2.status_code not in (404, 405, 501):
-                # Parametr qabul qilinganini aniqlash: javob farqi bormi
-                if html and r2.text and r2.text != html:
-                    _add(path, cp, "query")
-                elif not html and r2.status_code in (200, 301, 302):
-                    _add(path, cp, "query")
-        except Exception:  # noqa: BLE001
-            continue
 
     if progress and found:
         progress(f"Universal URL tahlil: {len(found)} ta injection nuqtasi aniqlandi")
@@ -1952,7 +1824,14 @@ def _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_
     """Berilgan endpointlar ro'yxatini tekshiradi; yangi topilmalarni on_finding orqali uzatadi.
        seen — shu paytgacha ko'rilgan topilmalar soni; yangilangan qiymatini qaytaradi."""
     for ep in endpoints:
-        url = urljoin(tgt.base_url + "/", ep["path"].lstrip("/"))
+        ep_path = ep["path"]
+        # Absolute path (/ bilan boshlansa) — to'g'ridan-to'g'ri scheme+host ga qo'shish
+        # lstrip("/") ISHLATILMAYDI — u PHP path-info URL'larni buzadi
+        if ep_path.startswith("/"):
+            p = urlparse(tgt.base_url)
+            url = f"{p.scheme}://{p.netloc}{ep_path}"
+        else:
+            url = urljoin(tgt.base_url + "/", ep_path)
         t = ep["type"]
         if progress:
             progress(f"tekshirilmoqda: {t} → {url}")

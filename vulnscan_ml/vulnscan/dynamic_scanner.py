@@ -675,7 +675,7 @@ def harvest_login_hints(tgt, progress=None, max_js=8):
         r, _ = tgt.get(tgt.base_url + "/")
         html = r.text or ""
     except Exception:  # noqa: BLE001
-        return [], [], []
+        return [], [], [], {}, None
     texts = [html] + INLINE_JS_RE.findall(html)
     host = urlparse(tgt.base_url).netloc
     for src in JS_SRC_RE.findall(html)[:max_js]:
@@ -1626,63 +1626,189 @@ LOCKOUT_RE = re.compile(r"(too many|locked|lockout|rate.?limit|try again later|k
 def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, classes, res: ScanResult, threshold,
                         verify=True, extra_creds=None, credlist=None, userlist=None, passlist=None,
                         brute=False, max_attempts=500, progress=None):
-    # Login formasini olib — maydon nomlari + YASHIRIN maydonlar (CSRF token) aniqlanadi.
-    # Bu real saytlarда (CSRF himoyali) default-credential aniqlash uchun zarur.
-    login_state = {}
-    try:
-        base_r, base_t, user_field, pass_field = attempt_login(
-            tgt, login_url, "zz_nouser_zz", "zz_wrongpass_zz", login_state)
-    except requests.RequestException as e:
-        res.log.append(f"login bazaviy so'rovi xato {login_url}: {e}")
-        return
-    # Login nuqtasi umuman mavjud emas (404) yoki forma topilmadi — behuda 100+ urinishdan saqlanamiz
-    if base_r.status_code == 404:
-        res.log.append(f"default-cred: {login_url} mavjud emas (404) — o'tkazib yuborildi")
-        return
-    if login_state.get("hidden"):
-        res.log.append(f"login formasida {len(login_state['hidden'])} ta yashirin maydon "
-                       f"(CSRF token) aniqlandi: {', '.join(list(login_state['hidden'])[:4])}")
-    classes_l = list(classes)
-    # Nomzod hisoblar: config "creds" -> tashqi wordlist -> ichki default -> (brute) user×pass
+    """UNIVERSAL default credential tekshiruvi — har qanday login turi uchun ishlaydi.
+    Ketma-ket 3 usulni sinaydi:
+      1) HTML form-data (CSRF + hidden fields bilan)
+      2) JSON API (cascade login)
+      3) Form-encoded API (cascade login)
+    Birinchi ishlaganini ishlatadi. Topilganda to'xtaydi."""
     from .wordlists import build_candidates
+    from .access_verify import verify_default_creds, verify_default_creds_json, _cascade_login, _login_attempt
+
     creds = build_candidates(extra_creds, credlist, userlist, passlist, brute, max_attempts)
-    res.log.append(f"default-cred: {len(creds)} nomzod sinaladi" + (" (brute yoqilgan)" if brute else ""))
-    tried = 0
-    for u, p in creds:
-        tried += 1
-        if progress and tried % 25 == 0:
-            progress(f"default-cred urinish {tried}/{len(creds)} ...")
-        try:
-            pr, pt, user_field, pass_field = attempt_login(tgt, login_url, u, p, login_state)
-        except requests.RequestException as e:
-            res.log.append(f"login urinishi xato {u}: {e}")
-            continue
-        # Lockout / rate-limit aniqlansa — to'xtaymiz (ortiqcha urinish zararli)
-        if pr.status_code in (429,) or LOCKOUT_RE.search(pr.text):
-            res.log.append(f"default-cred: urinishlarni cheklash aniqlandi ({tried}-urinishда), to'xtatildi")
+    classes_l = list(classes)
+
+    # ===== USULNI ANIQLASH: qaysi encoding ishlashini birinchi nomzodda sinab ko'ramiz =====
+    # Strategiya: probe so'rov yuborib, server qaysi formatni qabul qilishini aniqlaymiz
+    methods = []  # [(nomi, sinash_funksiyasi, verify_funksiyasi), ...]
+
+    # --- 1) HTML form-data ---
+    login_state = {}
+    html_form_ok = False
+    try:
+        base_r, base_t, uf_html, pf_html = attempt_login(
+            tgt, login_url, "zz_nouser_zz", "zz_wrongpass_zz", login_state)
+        if base_r.status_code != 404:
+            html_form_ok = True
+            if login_state.get("hidden"):
+                res.log.append(f"login formasida {len(login_state['hidden'])} ta yashirin maydon: "
+                               f"{', '.join(list(login_state['hidden'])[:4])}")
+    except requests.RequestException:
+        pass
+
+    if html_form_ok:
+        def _try_html(u, p):
+            return attempt_login(tgt, login_url, u, p, login_state)
+        methods.append(("html-form", _try_html, base_r, base_t, uf_html, pf_html))
+
+    # --- 2) JSON API ---
+    uks = ["login", "username", "email", "user"]
+    pks = ["password", "pass", "parol"]
+    json_ok = False
+    try:
+        jr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz", uks, pks, "json")
+        ct = jr.headers.get("content-type", "").lower()
+        body0 = (jr.text or "").lstrip()[:1]
+        is_json_resp = "json" in ct or body0 in "{["
+        # Server 200/400/401/403/422 bilan javob bersa — JSON qabul qiladi
+        if jr.status_code in (200, 201, 400, 401, 403, 422) and is_json_resp:
+            json_ok = True
+    except Exception:  # noqa: BLE001
+        pass
+
+    if json_ok:
+        methods.append(("json-api", None, jr, 0, uks[0], pks[0]))
+
+    # --- 3) Form-encoded API ---
+    form_ok = False
+    try:
+        fr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz", uks, pks, "form")
+        ct_f = fr.headers.get("content-type", "").lower()
+        body0_f = (fr.text or "").lstrip()[:1]
+        is_json_f = "json" in ct_f or body0_f in "{["
+        if fr.status_code in (200, 201, 400, 401, 403, 422) and (is_json_f or fr.status_code in (401, 403)):
+            # HTML form bilan bir xil javob bo'lsa — tashlaymiz (dublikat)
+            if html_form_ok and fr.text == base_r.text and fr.status_code == base_r.status_code:
+                pass  # HTML form bilan bir xil — tashlaymiz
+            else:
+                form_ok = True
+    except Exception:  # noqa: BLE001
+        pass
+
+    if form_ok:
+        methods.append(("form-api", None, fr, 0, uks[0], pks[0]))
+
+    if not methods:
+        res.log.append(f"default-cred: {login_url} — hech qanday login usuli ishlamadi (404/unreachable)")
+        return
+
+    res.log.append(f"default-cred: {len(creds)} nomzod, usullar={[m[0] for m in methods]} ({login_url})")
+    if progress:
+        progress(f"default-cred: {len(methods)} usul aniqlandi: {[m[0] for m in methods]}")
+
+    # ===== BIRINCHI ISHLAYDIGAN USUL BILAN BARCHA NOMZODLARNI SINASH =====
+    found = False
+    for method_name, try_fn, base_r_m, base_t_m, uf_m, pf_m in methods:
+        if found:
             break
-        obs = {"probe_type": "auth",
-               "base_body": base_r.text, "base_status": base_r.status_code, "base_time": base_t,
-               "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": pt, "alt_body": "",
-               "error_body": "", "redirect": pr.status_code in (301, 302, 303),
-               "new_cookie": _had_new_cookie(pr) and not _had_new_cookie(base_r), "foreign_marker": False}
-        prob = model.predict_proba([obs])[0]
-        ml_flag = (int(prob.argmax()) == classes_l.index("default_credential")) and \
-                  prob[classes_l.index("default_credential")] >= threshold
-        v = {"confirmed": False, "techniques": [], "count": 0}
-        if verify:
+        tried = 0
+        # API usullar uchun cascade login ishlatamiz
+        confirmed_uk, confirmed_pk = None, None
+        enc = "json" if method_name == "json-api" else "form"
+        for u, p in creds:
+            tried += 1
+            if progress and tried % 25 == 0:
+                progress(f"default-cred [{method_name}] urinish {tried}/{len(creds)} ...")
+            used_uk, used_pk = uks[0], pks[0]  # default
             try:
-                from .access_verify import verify_default_creds
-                v = verify_default_creds(tgt, login_url, user_field, pass_field, u, p)
-            except Exception as e:  # noqa: BLE001
-                res.log.append(f"default-cred tasdiqlash xatosi: {e}")
-        if v["confirmed"] or ml_flag:
-            _emit_access_finding(res, "default_credential", f"{login_url} [{u}/{p}]",
-                                 f"standart hisob — login: '{u}', parol: '{p}' — bilan kirish muvaffaqiyatli",
-                                 prob, classes, ml_flag, v,
-                                 extra={"topilgan login": u, "topilgan parol": p,
-                                        "maydonlar": f"{user_field} / {pass_field}"})
-            break   # topildi — qolgan kombinatsiyalarni sinamaymiz
+                if method_name == "html-form":
+                    pr, pt, uf_m, pf_m = try_fn(u, p)
+                else:
+                    if confirmed_uk:
+                        pr, _ = _login_attempt(tgt, login_url, u, p, [confirmed_uk], [confirmed_pk],
+                                               enc, single_key=True)
+                        used_uk, used_pk = confirmed_uk, confirmed_pk
+                    else:
+                        pr, used_uk, used_pk = _cascade_login(tgt, login_url, u, p, uks, pks, enc)
+                    pt = 0
+            except requests.RequestException as e:
+                res.log.append(f"login urinishi xato [{method_name}] {u}: {e}")
+                continue
+            # Rate limit
+            if pr.status_code == 429 or LOCKOUT_RE.search(pr.text or ""):
+                if method_name != "html-form":
+                    retried = False
+                    for backoff in (3, 6, 12):
+                        if progress:
+                            progress(f"rate limit, {backoff}s kutilmoqda...")
+                        time.sleep(backoff)
+                        try:
+                            pr, used_uk, used_pk = _cascade_login(tgt, login_url, u, p, uks, pks, enc)
+                        except requests.RequestException:
+                            break
+                        if pr.status_code != 429 and not LOCKOUT_RE.search(pr.text or ""):
+                            retried = True
+                            break
+                    if not retried:
+                        res.log.append(f"default-cred [{method_name}]: rate limit ({tried}-urinishda), to'xtatildi")
+                        break
+                else:
+                    res.log.append(f"default-cred [{method_name}]: rate limit ({tried}-urinishda), to'xtatildi")
+                    break
+            # API usullar uchun kalit saqlash
+            if method_name != "html-form" and not confirmed_uk:
+                if pr.status_code in (401, 403):
+                    confirmed_uk, confirmed_pk = used_uk, used_pk
+                elif pr.status_code == 400:
+                    body_low = (pr.text or "").lower()
+                    if not any(w in body_low for w in ("required", "talab", "kerak", "mandatory")):
+                        confirmed_uk, confirmed_pk = used_uk, used_pk
+            # ===== MUVAFFAQIYAT TEKSHIRUVI =====
+            if method_name == "html-form":
+                # ML model + verify
+                obs = {"probe_type": "auth",
+                       "base_body": base_r_m.text, "base_status": base_r_m.status_code, "base_time": base_t_m,
+                       "probe_body": pr.text, "probe_status": pr.status_code, "probe_time": pt, "alt_body": "",
+                       "error_body": "", "redirect": pr.status_code in (301, 302, 303),
+                       "new_cookie": _had_new_cookie(pr) and not _had_new_cookie(base_r_m), "foreign_marker": False}
+                prob = model.predict_proba([obs])[0]
+                ml_flag = (int(prob.argmax()) == classes_l.index("default_credential")) and \
+                          prob[classes_l.index("default_credential")] >= threshold
+                v = {"confirmed": False, "techniques": [], "count": 0}
+                if verify:
+                    try:
+                        v = verify_default_creds(tgt, login_url, uf_m, pf_m, u, p)
+                    except Exception as e:  # noqa: BLE001
+                        res.log.append(f"default-cred tasdiqlash xatosi: {e}")
+                if v["confirmed"] or ml_flag:
+                    _emit_access_finding(res, "default_credential", f"{login_url} [{u}/{p}]",
+                                         f"standart hisob — login: '{u}', parol: '{p}' — bilan kirish muvaffaqiyatli",
+                                         prob, classes, ml_flag, v,
+                                         extra={"topilgan login": u, "topilgan parol": p,
+                                                "maydonlar": f"{uf_m} / {pf_m}",
+                                                "usul": method_name})
+                    found = True
+                    break
+            else:
+                # API usullar uchun: muvaffaqiyat — 200/201/302/303
+                if pr.status_code in (200, 201, 302, 303):
+                    if not confirmed_uk:
+                        confirmed_uk, confirmed_pk = used_uk, used_pk
+                    verify_uks = [confirmed_uk] + [k for k in uks if k != confirmed_uk]
+                    verify_pks = [confirmed_pk] + [k for k in pks if k != confirmed_pk]
+                    v = verify_default_creds_json(tgt, login_url, u, p, verify_uks, verify_pks, enc)
+                    if v["confirmed"]:
+                        prob = [0.0] * len(classes_l)
+                        prob[classes_l.index("default_credential")] = 0.99
+                        _emit_access_finding(res, "default_credential", f"{login_url} [API {enc}: {u}/{p}]",
+                                             f"API login ({enc}) — standart hisob '{u}'/'{p}' bilan kirish muvaffaqiyatli",
+                                             prob, classes, False, v,
+                                             extra={"topilgan login": u, "topilgan parol": p,
+                                                    "turi": f"API login ({enc})",
+                                                    "maydonlar": f"{confirmed_uk} / {confirmed_pk}",
+                                                    "usul": method_name})
+                        found = True
+                        break
 
 
 def _emit_access_finding(res, vtype, location, evidence, prob, classes, ml_flag, v, extra=None):
@@ -1838,7 +1964,12 @@ def _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_
         if t == "sqli":
             check_sqli(tgt, url, ep.get("param", "id"), model, classes, res, threshold, verify=verify, use_sqlmap=use_sqlmap, ep=ep)
         elif t == "auth":
-            if ep.get("mode") == "json":
+            # Avval default credential allaqachon topilganmi tekshirish — dublikat oldini olish
+            already_found = any(getattr(f, "vuln_type", None) == "default_credential" for f in res.findings)
+            if already_found:
+                res.log.append(f"default-cred: {url} o'tkazib yuborildi (allaqachon topilgan)")
+            elif ep.get("mode") == "json":
+                # API sifatida sinash (eski kod bilan moslik uchun)
                 check_default_creds_api(tgt, ep.get("api_plan", ep["path"]), model, classes, res, threshold,
                                         extra_creds=ep.get("creds"),
                                         credlist=ep.get("credlist", credlist), userlist=ep.get("userlist", userlist),
@@ -1846,6 +1977,7 @@ def _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_
                                         brute=ep.get("brute", brute), max_attempts=ep.get("max_attempts", max_attempts),
                                         progress=progress)
             else:
+                # UNIVERSAL: HTML form + JSON + form-encoded hammasi sinaydigan funksiya
                 check_default_creds(tgt, url, ep.get("user", "username"), ep.get("pass", "password"),
                                      model, classes, res, threshold, verify=verify, extra_creds=ep.get("creds"),
                                      credlist=ep.get("credlist", credlist), userlist=ep.get("userlist", userlist),
@@ -1926,24 +2058,12 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
             progress("endpointlar avtomatik aniqlanmoqda ...")
         endpoints = _auto_endpoints(tgt, res, progress)
         # Foydalanuvchi bergan path'ni birinchi auth endpoint sifatida qo'shish
-        # (agar u hali ro'yxatda bo'lmasa)
+        # (agar u hali ro'yxatda bo'lmasa). check_default_creds endi UNIVERSAL —
+        # HTML form + JSON + form-encoded hammani o'zi sinaydi.
         if given_login_path:
             existing_auth_paths = {e["path"] for e in endpoints if e.get("type") == "auth"}
             if given_login_path not in existing_auth_paths:
-                # Avval HTML form sifatida qo'shamiz
                 endpoints.insert(0, {"type": "auth", "path": given_login_path})
-                # API sifatida ham qo'shamiz (JSON login bo'lishi mumkin)
-                endpoints.insert(1, {"type": "auth", "mode": "json", "path": given_login_path,
-                                     "api_plan": {"path": given_login_path, "enc": "json",
-                                                  "user_keys": ["login", "username", "email", "user"],
-                                                  "pass_keys": ["password", "pass", "parol"],
-                                                  "extras": {}}})
-                # Form-encoded ham sinash
-                endpoints.insert(2, {"type": "auth", "mode": "json", "path": given_login_path,
-                                     "api_plan": {"path": given_login_path, "enc": "form",
-                                                  "user_keys": ["login", "username", "email", "user"],
-                                                  "pass_keys": ["password", "pass", "parol"],
-                                                  "extras": {}}})
                 res.log.append(f"Foydalanuvchi bergan path login sifatida qo'shildi: {given_login_path}")
     seen = _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_finding,
                           verify, use_sqlmap, brute, max_attempts, credlist, userlist, passlist, 0)

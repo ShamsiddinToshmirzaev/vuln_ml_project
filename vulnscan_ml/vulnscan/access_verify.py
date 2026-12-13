@@ -86,8 +86,8 @@ def _post_body(tgt, url, body, enc):
     return tgt.send("POST", url, json=body, headers=dict(AJAX_HEADERS))
 
 
-def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", "user"),
-                   pass_keys=("password", "pass", "parol"), enc="json", extras=None,
+def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", "user", "tel", "phone"),
+                   pass_keys=("password", "pass", "parol", "Password", "Parol"), enc="json", extras=None,
                    single_key=False):
     """Login urinishi — JSON yoki form-encoded, bir nechta ehtimoliy maydon nomi bilan.
        extras — tanaga qo'shiladigan doimiy maydonlar (masalan {'action':'login'}), JS'dan olingan.

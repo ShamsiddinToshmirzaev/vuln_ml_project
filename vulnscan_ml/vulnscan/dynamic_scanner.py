@@ -761,9 +761,25 @@ def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pas
        Kalit juftligini aniqlash check_default_creds_api'dagi cascade'ga qoldiriladi.
        {path, enc, user_keys, pass_keys, extras} yoki None qaytaradi."""
     from .access_verify import _login_attempt
-    uks = list(dict.fromkeys((user_keys or []) + ["login", "username", "email", "user"]))
-    pks = list(dict.fromkeys((pass_keys or []) + ["password", "pass", "parol"]))
-    paths = list(dict.fromkeys((extra_paths or []) + JSON_LOGIN_PATHS))
+    uks = list(dict.fromkeys((user_keys or []) + ["login", "username", "email", "user", "tel", "phone", "Phone"]))
+    pks = list(dict.fromkeys((pass_keys or []) + ["password", "pass", "parol", "Password", "Parol"]))
+    raw_paths = list(dict.fromkeys((extra_paths or []) + JSON_LOGIN_PATHS))
+    # logout va noto'g'ri yo'llarni filtrlash, login yo'llarini birinchi qilish
+    login_paths = []
+    other_paths = []
+    for _p in raw_paths:
+        # Noto'g'ri yo'llarni o'tkazib yuborish (JS parser artefaktlari)
+        if any(ch in _p for ch in "{}();,=") or len(_p) > 80:
+            continue
+        # logout endpointlarini o'tkazib yuborish
+        if "logout" in _p.lower() or "signout" in _p.lower() or "sign-out" in _p.lower():
+            continue
+        # login/signin/auth yo'llarini birinchi qilish
+        if any(kw in _p.lower() for kw in ("login", "signin", "sign-in", "auth")):
+            login_paths.append(_p)
+        else:
+            other_paths.append(_p)
+    paths = login_paths + other_paths
     extras = extras or {}
     # Encoding tartibini aniqlash: agar JS'da FormData ishlatilsa, form birinchi sinaladi
     enc_order = ("form", "json") if preferred_enc == "form" else ("json", "form")
@@ -1531,18 +1547,24 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
                            + ", ".join(f"{e['path']}[{e['param']}]" for e in json_eps[:6]))
 
     # umumiy zaxira guess'lar
+    # Hintlardan olingan user/pass kalitlarni fallback uchun saqlash
+    _fb_uks = list(dict.fromkeys((hint_uf if include_login else [])
+                                  + ["login", "username", "email", "user", "tel", "phone", "Phone"]))
+    _fb_pks = list(dict.fromkeys((hint_pf if include_login else [])
+                                  + ["password", "pass", "parol", "Password", "Parol"]))
     if include_login and not login:
         eps.append({"type": "auth", "path": "/login"})
         # Login topilmagan bo'lsa, standart yo'llarni JSON API sifatida ham sinab ko'ramiz
-        for fallback_path in ["/login", "/api/login", "/auth/login", "/signin"]:
+        for fallback_path in ["/login", "/api/login", "/auth/login", "/signin",
+                              "/api/auth/login", "/api/v1/login", "/api/v1/auth/login"]:
             eps.append({"type": "auth", "mode": "json", "path": fallback_path,
                         "api_plan": {"path": fallback_path, "enc": "json",
-                                     "user_keys": ["login", "username", "email", "user"],
-                                     "pass_keys": ["password", "pass", "parol"], "extras": {}}})
+                                     "user_keys": _fb_uks,
+                                     "pass_keys": _fb_pks, "extras": {}}})
             eps.append({"type": "auth", "mode": "json", "path": fallback_path,
                         "api_plan": {"path": fallback_path, "enc": "form",
-                                     "user_keys": ["login", "username", "email", "user"],
-                                     "pass_keys": ["password", "pass", "parol"], "extras": {}}})
+                                     "user_keys": _fb_uks,
+                                     "pass_keys": _fb_pks, "extras": {}}})
         if res is not None:
             res.log.append("universal default-cred: login topilmadi — zaxira yo'llar JSON/form sinaladi")
     # Login topilgan bo'lsa, lekin API login topilmagan bo'lsa —
@@ -1550,13 +1572,13 @@ def _auto_endpoints(tgt, res=None, progress=None, seeds=None, include_login=True
     if include_login and login and not api_login:
         eps.append({"type": "auth", "mode": "json", "path": login,
                     "api_plan": {"path": login, "enc": "json",
-                                 "user_keys": ["login", "username", "email", "user"],
-                                 "pass_keys": ["password", "pass", "parol"], "extras": {}}})
+                                 "user_keys": _fb_uks,
+                                 "pass_keys": _fb_pks, "extras": {}}})
         # form-encoded ham sinab ko'ramiz
         eps.append({"type": "auth", "mode": "json", "path": login,
                     "api_plan": {"path": login, "enc": "form",
-                                 "user_keys": ["login", "username", "email", "user"],
-                                 "pass_keys": ["password", "pass", "parol"], "extras": {}}})
+                                 "user_keys": _fb_uks,
+                                 "pass_keys": _fb_pks, "extras": {}}})
         if res is not None:
             res.log.append(f"universal default-cred: {login} JSON va form sifatida ham sinaladi")
     if not params and not rest_new:
@@ -1648,7 +1670,7 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
     try:
         base_r, base_t, uf_html, pf_html = attempt_login(
             tgt, login_url, "zz_nouser_zz", "zz_wrongpass_zz", login_state)
-        if base_r.status_code != 404:
+        if base_r.status_code not in (404, 405):
             html_form_ok = True
             if login_state.get("hidden"):
                 res.log.append(f"login formasida {len(login_state['hidden'])} ta yashirin maydon: "
@@ -1662,16 +1684,16 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
         methods.append(("html-form", _try_html, base_r, base_t, uf_html, pf_html))
 
     # --- 2) JSON API ---
-    uks = ["login", "username", "email", "user"]
-    pks = ["password", "pass", "parol"]
+    uks = ["login", "username", "email", "user", "tel", "phone", "Phone"]
+    pks = ["password", "pass", "parol", "Password", "Parol"]
     json_ok = False
     try:
         jr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz", uks, pks, "json")
         ct = jr.headers.get("content-type", "").lower()
         body0 = (jr.text or "").lstrip()[:1]
         is_json_resp = "json" in ct or body0 in "{["
-        # Server 200/400/401/403/422 bilan javob bersa — JSON qabul qiladi
-        if jr.status_code in (200, 201, 400, 401, 403, 422) and is_json_resp:
+        # Server 200/400/401/403/422 bilan javob bersa — JSON qabul qiladi (405 = POST ruxsat yo'q)
+        if jr.status_code in (200, 201, 400, 401, 403, 422) and jr.status_code != 405 and is_json_resp:
             json_ok = True
     except Exception:  # noqa: BLE001
         pass

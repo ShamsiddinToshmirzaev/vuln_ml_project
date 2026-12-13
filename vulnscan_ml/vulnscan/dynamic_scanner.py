@@ -788,6 +788,10 @@ def discover_api_login(tgt, progress=None, extra_paths=None, user_keys=None, pas
         for enc in enc_order:
             try:
                 r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz", uks, pks, enc, extras)
+                # Rate limit — kutib qayta sinash
+                if r.status_code == 429:
+                    import time as _time; _time.sleep(3)
+                    r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz", uks, pks, enc, extras)
             except Exception:  # noqa: BLE001
                 continue
             ct = r.headers.get("content-type", "").lower()
@@ -1688,7 +1692,14 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
     pks = ["password", "pass", "parol", "Password", "Parol"]
     json_ok = False
     try:
-        jr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz", uks, pks, "json")
+        # Birinchi kalit bilan probe — strict server uchun
+        jr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz",
+                                uks[:1], pks[:1], "json", single_key=True)
+        # Rate limit — kutib qayta sinash
+        if jr.status_code == 429:
+            import time as _time; _time.sleep(3)
+            jr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz",
+                                    uks[:1], pks[:1], "json", single_key=True)
         ct = jr.headers.get("content-type", "").lower()
         body0 = (jr.text or "").lstrip()[:1]
         is_json_resp = "json" in ct or body0 in "{["
@@ -1704,7 +1715,12 @@ def check_default_creds(tgt: Target, login_url, user_field, pass_field, model, c
     # --- 3) Form-encoded API ---
     form_ok = False
     try:
-        fr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz", uks, pks, "form")
+        fr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz",
+                                uks[:1], pks[:1], "form", single_key=True)
+        if fr.status_code == 429:
+            import time as _time; _time.sleep(3)
+            fr, _ = _login_attempt(tgt, login_url, "zz_probe_zz", "zz_probe_zz",
+                                    uks[:1], pks[:1], "form", single_key=True)
         ct_f = fr.headers.get("content-type", "").lower()
         body0_f = (fr.text or "").lstrip()[:1]
         is_json_f = "json" in ct_f or body0_f in "{["

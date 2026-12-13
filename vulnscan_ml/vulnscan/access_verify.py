@@ -105,18 +105,89 @@ def _login_attempt(tgt, url, user, pw, user_keys=("login", "username", "email", 
     return _post_body(tgt, url, body, enc)
 
 
+def _extract_field_hints(error_text):
+    """Server xato xabaridagi maydon nomlarini ajratib oladi.
+    Masalan: "Login va parol talab qilinadi" → ("login", "parol")
+             "username and password required" → ("username", "password")
+    """
+    import re
+    text = (error_text or "").strip()
+    # JSON javobdan xato xabarini ajratish
+    try:
+        import json as _json
+        data = _json.loads(text)
+        for k in ("error", "message", "detail", "msg"):
+            if k in data and isinstance(data[k], str):
+                text = data[k]
+                break
+    except Exception:
+        pass
+
+    text_low = text.lower()
+    # Pattern: "X va Y talab qilinadi" / "X and Y required" / "X и Y обязательны"
+    m = re.match(r'["\']?(\w+)\s+(?:va|and|&|,)\s+(\w+)\s+(?:are\s+)?(?:talab|required|kerak|majburiy|обязат)', text_low)
+    if m:
+        return m.group(1), m.group(2)
+    # Pattern: "field X is required" / "X required"
+    m = re.match(r'["\']?(\w+)\s+(?:is\s+)?(?:required|talab|kerak)', text_low)
+    if m:
+        return m.group(1), None
+    return None, None
+
+
 def _cascade_login(tgt, url, user, pw, user_keys, pass_keys, enc, extras=None):
-    """UNIVERSAL login urinishi — 3 strategiya ketma-ket:
+    """UNIVERSAL login urinishi — 4 strategiya ketma-ket:
+       0) Xato xabaridan field nomini ajratish (masalan "Login va parol talab qilinadi")
        1) Barcha kalitlar bilan (ko'p server qabul qiladi)
        2) Har bir user_key alohida (strict serverlar uchun)
        3) Faqat birinchi kalit bilan
        Muvaffaqiyatli javob qaytaradi yoki eng yaxshi natijani.
        (response, used_uk, used_pk) qaytaradi."""
+    import time as _time
     extras = extras or {}
+
+    def _handle_429(r):
+        """Rate limit — 3 soniya kutib True qaytaradi."""
+        if r.status_code == 429:
+            _time.sleep(3)
+            return True
+        return False
+
+    # ---- Strategiya 0: xato xabaridan field nomini aniqlash ----
+    # Avval probe yuborib, server qanday javob berishini ko'ramiz
+    try:
+        probe_r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz",
+                                     user_keys[:1], pass_keys[:1], enc, extras, single_key=True)
+        if _handle_429(probe_r):
+            probe_r, _ = _login_attempt(tgt, url, "zz_probe_zz", "zz_probe_zz",
+                                         user_keys[:1], pass_keys[:1], enc, extras, single_key=True)
+        if probe_r.status_code == 400:
+            hint_uk, hint_pk = _extract_field_hints(probe_r.text)
+            if hint_uk and hint_pk:
+                # Server xato xabaridan field nomini oldik — birinchi sinab ko'ramiz
+                try:
+                    r, _ = _login_attempt(tgt, url, user, pw, [hint_uk], [hint_pk],
+                                           enc, extras, single_key=True)
+                    if _handle_429(r):
+                        r, _ = _login_attempt(tgt, url, user, pw, [hint_uk], [hint_pk],
+                                               enc, extras, single_key=True)
+                    if r.status_code in (200, 201, 302, 303, 401, 403):
+                        return r, hint_uk, hint_pk
+                    # 400 lekin "required" yo'q — bu kalit ishlaydi
+                    if r.status_code == 400:
+                        body_low = (r.text or "").lower()
+                        if not any(w in body_low for w in ("required", "talab", "kerak", "mandatory")):
+                            return r, hint_uk, hint_pk
+                except Exception:
+                    pass
+    except Exception:  # noqa: BLE001
+        pass
 
     # ---- Strategiya 1: barcha kalitlar bilan ----
     try:
         r, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc, extras)
+        if _handle_429(r):
+            r, _ = _login_attempt(tgt, url, user, pw, user_keys, pass_keys, enc, extras)
         if r.status_code in (200, 201, 302, 303):
             return r, user_keys[0], pass_keys[0]
         # 401/403 — server so'rovni qabul qildi, faqat hisob noto'g'ri
@@ -130,12 +201,14 @@ def _cascade_login(tgt, url, user, pw, user_keys, pass_keys, enc, extras=None):
     except Exception:  # noqa: BLE001
         pass
 
-    # ---- Strategiya 2: har bir user_key alohida ----
+    # ---- Strategiya 2: har bir user_key va BARCHA pass_key alohida ----
     best_r, best_uk, best_pk = None, user_keys[0], pass_keys[0]
     for uk in user_keys:
-        for pk in pass_keys[:2]:  # birinchi 2 ta pass_key yetarli
+        for pk in pass_keys:  # BARCHA pass_key — parol/Parol ham sinalsin
             try:
                 r, _ = _login_attempt(tgt, url, user, pw, [uk], [pk], enc, extras, single_key=True)
+                if _handle_429(r):
+                    r, _ = _login_attempt(tgt, url, user, pw, [uk], [pk], enc, extras, single_key=True)
             except Exception:  # noqa: BLE001
                 continue
             # Muvaffaqiyat — darhol qaytarish

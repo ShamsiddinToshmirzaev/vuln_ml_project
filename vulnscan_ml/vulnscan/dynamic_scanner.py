@@ -1898,7 +1898,22 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
     """
     model = model or DynamicModel.load()
     classes = model.classes_
-    tgt = Target(base_url, delay=delay)
+
+    # --------- URL normalizatsiyasi ---------
+    # Foydalanuvchi "http://host:port/login" bersa, base_url faqat "http://host:port" bo'lishi kerak.
+    # Path qismi ("/login") — login endpoint sifatida alohida saqlanadi.
+    # Bu base_url + "/" = "http://host:port/" bo'lishini ta'minlaydi (bosh sahifa).
+    _pu = urlparse(base_url.rstrip("/"))
+    _given_path = _pu.path or "/"
+    if _given_path not in ("/", ""):
+        # Path bor — base_url'ni root'ga qisqartiramiz
+        actual_base = f"{_pu.scheme}://{_pu.netloc}"
+        given_login_path = _given_path  # masalan "/login"
+    else:
+        actual_base = base_url
+        given_login_path = None
+
+    tgt = Target(actual_base, delay=delay)
     res = ScanResult("dynamic", base_url)
 
     # --------- 1-BOSQICH: autentifikatsiyasiz (login qilmasdan) ---------
@@ -1910,6 +1925,26 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
         if progress:
             progress("endpointlar avtomatik aniqlanmoqda ...")
         endpoints = _auto_endpoints(tgt, res, progress)
+        # Foydalanuvchi bergan path'ni birinchi auth endpoint sifatida qo'shish
+        # (agar u hali ro'yxatda bo'lmasa)
+        if given_login_path:
+            existing_auth_paths = {e["path"] for e in endpoints if e.get("type") == "auth"}
+            if given_login_path not in existing_auth_paths:
+                # Avval HTML form sifatida qo'shamiz
+                endpoints.insert(0, {"type": "auth", "path": given_login_path})
+                # API sifatida ham qo'shamiz (JSON login bo'lishi mumkin)
+                endpoints.insert(1, {"type": "auth", "mode": "json", "path": given_login_path,
+                                     "api_plan": {"path": given_login_path, "enc": "json",
+                                                  "user_keys": ["login", "username", "email", "user"],
+                                                  "pass_keys": ["password", "pass", "parol"],
+                                                  "extras": {}}})
+                # Form-encoded ham sinash
+                endpoints.insert(2, {"type": "auth", "mode": "json", "path": given_login_path,
+                                     "api_plan": {"path": given_login_path, "enc": "form",
+                                                  "user_keys": ["login", "username", "email", "user"],
+                                                  "pass_keys": ["password", "pass", "parol"],
+                                                  "extras": {}}})
+                res.log.append(f"Foydalanuvchi bergan path login sifatida qo'shildi: {given_login_path}")
     seen = _run_endpoints(tgt, endpoints, model, classes, res, threshold, progress, on_finding,
                           verify, use_sqlmap, brute, max_attempts, credlist, userlist, passlist, 0)
 
@@ -1917,7 +1952,7 @@ def scan_target(base_url, endpoints, threshold=0.6, model=None, delay=0.0, progr
     try:
         from .pii_exposure import check_pii_exposure
         # Yangi sessiya — cookie'siz (autentifikatsiyasiz holda tekshirish)
-        pii_tgt = Target(base_url, delay=delay)
+        pii_tgt = Target(actual_base, delay=delay)
         pii_count = check_pii_exposure(pii_tgt, res, progress=progress, on_finding=on_finding)
         if pii_count:
             res.log.append(f"PII exposure: {pii_count} ta oshkor endpoint aniqlandi")
